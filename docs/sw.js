@@ -1,5 +1,5 @@
 // Offline cache. VERSION is filled in by build.py from the page's contents.
-const VERSION='score-a4a935a5252f',CDN='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+const VERSION='score-cf25897d9ce5',CDN='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
 const FILES=['./','index.html','manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png',CDN+'pdf.min.js',CDN+'pdf.worker.min.js'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(VERSION).then(c=>c.addAll(FILES.map(u=>new Request(u,{cache:'reload',mode:'cors',credentials:'omit'})))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(n=>n!==VERSION&&n.startsWith('score-')).map(n=>caches.delete(n)))).then(()=>self.clients.claim())));

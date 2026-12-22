@@ -12,6 +12,7 @@ if(S.fit===undefined)S.fit=S.size===2.5;
 const keep=()=>{try{localStorage.setItem('bigscore',JSON.stringify(S))}catch{}};
 let split=false,piece=null,pages=[],M=[],V=[],up=0,dn=0,vy=0,room=7,segs=[],lines=[],cur=0,off=0,anim=0,cache=new Map(),busy=false,W=0,H=0,D=1,gen=0,msgT=0;
 const say=(t,ms=2600)=>{$('msg').textContent=t;clearTimeout(msgT);if(ms)msgT=setTimeout(()=>$('msg').textContent='',ms)};
+const plural=(n,w)=>`${n} ${w}${n===1?'':'s'}`;
 const tick=()=>new Promise(r=>setTimeout(r));
 
 const db=()=>new Promise((ok,no)=>{const r=indexedDB.open('bigscore',1);r.onupgradeneeded=()=>r.result.createObjectStore('p',{keyPath:'id'});r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
@@ -23,7 +24,7 @@ async function openFiles(files){
   const out=[];
   for(const f of files){
     if(f.type==='application/pdf'){
-      if(!PDF)throw Error('PDF 工具没有载入，请连上网络再打开一次');
+      if(!PDF)throw Error('The PDF tool did not load. Connect to the internet and open the app again');
       await worker;const doc=await PDF.getDocument({data:f.buf.slice(0),isEvalSupported:false}).promise;
       for(let n=1;n<=doc.numPages;n++){const p=await doc.getPage(n),v=p.getViewport({scale:1});out.push({pdf:p,k:A/v.width,h:A*v.height/v.width,angle:0})}
     }else{const u=URL.createObjectURL(new Blob([f.buf],{type:f.type})),i=await loadImg(u);out.push({img:f.type==='image/svg+xml'?i:whiten(i),h:A*i.naturalHeight/i.naturalWidth,angle:0})}
@@ -49,7 +50,7 @@ async function crop(p,x,y,w,h,s){
 }
 async function detect(marksOnly){
   const rows=[];
-  for(let i=0;i<pages.length;i++){const p=pages[i];say(`正在识别第 ${i+1} 页，共 ${pages.length} 页…`,0);await tick();
+  for(let i=0;i<pages.length;i++){const p=pages[i];say(`Reading page ${i+1} of ${pages.length}…`,0);await tick();
     if(!marksOnly)p.angle=0;const read=async()=>{const c=await crop(p,0,0,A,p.h,1),r=binarise(c.getContext('2d').getImageData(0,0,c.width,c.height));c.width=0;return r};
     let b=await read();const t=marksOnly?0:skew(b);if(t){p.angle=t;b=await read()}
     for(const r of detectRows(b))rows.push({page:i,...r})}
@@ -59,15 +60,15 @@ async function detect(marksOnly){
   piece.rows=rows;piece.angles=pages.map(p=>p.angle);say('');
 }
 async function open(p,again){
-  pause();const g=++gen;say('正在打开…',0);
+  pause();const g=++gen;say('Opening…',0);
   try{const pg=await openFiles(p.files);if(g!==gen)return;
     piece=p;pages=pg;cache.clear();cur=0;segs=[];lines=[];M=[];V=[];cancelAnimationFrame(anim);
     if(!p.rows||again)await detect();else{pages.forEach((q,i)=>q.angle=p.angles[i]||0);if(p.v!==3)await detect(true)}
     const ok=await save();S.last=p.demo?'':p.id;keep();
     $('name').textContent=p.name;$('libBtn').hidden=!!p.demo&&!await store('readonly',s=>s.count()).catch(()=>0);if(g!==gen)return;layout(p.pos);
-    if(!p.rows.length){say('没有找到五线谱。请在这里手动加行。',5000);showFix()}
-    else say(p.demo?'这是示例谱。点左上角 ☰，导入你的谱。':ok?`找到 ${p.rows.length} 行、${M.length} 小节${count('end')?`、${count('end')} 处反复`:''}`:'谱打开了，但这台设备没法保存它，下次要重新导入。',4000);
-  }catch(e){say(e.name==='PasswordException'?'这个 PDF 有密码，打不开。':'打不开这个文件：'+(e.message||e),6000)}
+    if(!p.rows.length){say('No staff lines found. Add the lines here by hand.',5000);showFix()}
+    else say(p.demo?'This is an example. Tap ☰ at the top left to import your music.':ok?`Found ${plural(p.rows.length,'line')}, ${plural(M.length,'bar')}${count('end')?`, ${plural(count('end'),'repeat')}`:''}`:'Opened, but this device can’t save it. You will need to import it again next time.',4000);
+  }catch(e){say(e.name==='PasswordException'?'This PDF has a password, so it can’t be opened.':'Can’t open this file: '+(e.message||e),6000)}
 }
 
 const unit=()=>S.size*PX,count=t=>M.filter(m=>m.marks.has(t)).length,NEAR=(s,at)=>s.r===at.row&&s.x0<=at.x+1&&s.x1>at.x+1;
@@ -82,12 +83,16 @@ function reach(r,x0,x1,f){
   else for(let k=Math.max(0,Math.floor((x0-r.left)/3));k<=(x1-r.left)/3&&k<r.hi.length;k++){if(r.hi[k]!=null&&r.hi[k]<a)a=r.hi[k];if(r.lo[k]!=null&&r.lo[k]>b)b=r.lo[k]}
   a=Math.max(r.top,a-r.sp*.7);b=Math.min(r.bottom,b+r.sp*.7);return{a:Math.max(0,r.y0-a)*f,b:(Math.max(b,r.y1)-r.y0)*f};
 }
+// The largest size at which the highest and lowest notes of the whole piece fit the screen.
+function fitSize(){
+  let a=0,b=0;for(const r of piece.rows){const q=reach(r,r.left,r.right,1/r.sp);a=Math.max(a,q.a);b=Math.max(b,q.b)}
+  return Math.floor(Math.max(1,Math.min(5,W/230,$('main').clientHeight*(S.view==='wrap'?.46:.92)/((a+b||9)*PX)))*10)/10;
+}
 function layout(pos){
-  const at=pos||(segs[cur]&&{row:segs[cur].r,x:segs[cur].x0,v:segs[cur].v});
-  W=stage.clientWidth;H=stage.clientHeight;D=Math.min(2,devicePixelRatio||1);cv.width=W*D;cv.height=H*D;
+  const at=pos||zoom||(segs[cur]&&{row:segs[cur].r,x:segs[cur].x0,v:segs[cur].v});
+  W=stage.clientWidth;H=stage.clientHeight;D=Math.min(2,devicePixelRatio||1);if(cv.width!==Math.round(W*D)||cv.height!==Math.round(H*D)){cv.width=Math.round(W*D);cv.height=Math.round(H*D)}
   segs=[];lines=[];M=[];if(!piece?.rows||!W)return;
-  if(S.fit){let a=0,b=0;for(const r of piece.rows){const q=reach(r,r.left,r.right,1/r.sp);a=Math.max(a,q.a);b=Math.max(b,q.b)}
-    const tallest=$('main').clientHeight*(S.view==='wrap'?.46:.92)/((a+b||9)*PX);S.size=Math.floor(Math.max(1,Math.min(5,W/230,tallest))*10)/10}
+  if(S.fit)S.size=fitSize();
   const wrap=S.view==='wrap',max=wrap?W-32:S.step==='half'?W*.45:W-lead()-W*.03;split=false;
   piece.rows.forEach((r,i)=>{const f=unit()/r.sp,e=[r.left,...r.bars.filter(b=>b>r.left+r.sp*2&&b<r.right-r.sp*1.6).map(b=>b+r.sp*.12),r.right];
     for(let j=1;j<e.length;j++){const mk={marks:new Set((r.marks||[]).filter(k=>k.x>=e[j-1]&&k.x<e[j]).map(k=>k.t)),segs:[]};M.push(mk);const long=(e[j]-e[j-1])*f,n=long<=max?1:Math.ceil(long/(max*.8)),_=n>1&&(split=true),w=(e[j]-e[j-1])/n;
@@ -98,6 +103,7 @@ function layout(pos){
   V.push({from:segs.length,X});up=Math.max(0,...segs.map(s=>s.a));dn=Math.max(0,...segs.map(s=>s.b));
   let L=null;segs.forEach((s,i)=>{const g=s.jump?gap:0;if(!L||L.w+g+s.w>W-32)lines.push(L={from:i,to:i,w:0,up:0,dn:0});s.lx=L.w+g;s.line=lines.length-1;L.w+=g+s.w;L.to=i;L.up=Math.max(L.up,s.a);L.dn=Math.max(L.dn,s.b)});
   cur=0;if(at)cur=Math.max(0,segs.findIndex(s=>NEAR(s,at)&&s.v===at.v),segs.findIndex(s=>NEAR(s,at))*(segs.some(s=>NEAR(s,at)&&s.v===at.v)?0:1));
+  if(zoom){const s=segs[cur];off=s.X+(zoom.x-s.x0)*s.f-lead();vy+=(rest()-vy)*.25;sizeUi();draw();return}
   off=target();vy=rest();if(auto.on)auto.b=segs[cur]?.vi||0;ui();draw();
 }
 const smooth=()=>S.auto==='smooth'&&S.view==='strip'&&!matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -112,18 +118,18 @@ function rest(){
 }
 const target=()=>segs[cur]?segs[cur].X-lead():0;
 
-const key=i=>i+'|'+S.size+'|'+S.thick+'|'+D;
+const key=i=>i+'|'+S.thick+'|'+D;
 async function need(list){
   if(busy)return;busy=true;const g=gen;
-  try{for(const i of list){const k=key(i),r=piece.rows[i];if(!r||cache.has(k))continue;
-    const f=unit()/r.sp,w=r.right-r.left,h=r.bottom-r.top,s=Math.min(f*D,Math.sqrt(11e6/(w*h)));
+  try{for(const i of list){const k=key(i),r=piece.rows[i],old=cache.get(k);if(!r||(old&&zoom))continue;
+    const f=unit()/r.sp,w=r.right-r.left,h=r.bottom-r.top,s=Math.min(f*D,Math.sqrt(11e6/(w*h)));if(old&&Math.abs(old.s/s-1)<.002)continue;
     let c=await crop(pages[r.page],r.left,r.top,w,h,s);
     const t=+S.thick*.07*r.sp*s;
     if(t){const o=document.createElement('canvas');o.width=c.width;o.height=c.height;const q=o.getContext('2d');q.drawImage(c,0,0);q.globalCompositeOperation='darken';for(const [a,b] of [[1,0],[-1,0],[0,1],[0,-1],[.7,.7],[-.7,.7],[.7,-.7],[-.7,-.7]])q.drawImage(c,a*t,b*t);c.width=0;c=o}
     if(g!==gen||k!==key(i)){c.width=0;busy=false;draw();return}
-    cache.set(k,{c,s});for(const [q,v] of cache)if(cache.size>room){if(q===k)break;v.c.width=0;cache.delete(q)}
+    const was=cache.get(k);if(was){was.c.width=0;cache.delete(k)}cache.set(k,{c,s});for(const [q,v] of cache)if(cache.size>room){if(q===k)break;v.c.width=0;cache.delete(q)}
     busy=false;draw();return}
-  }catch(e){if(g===gen)say('这一行画不出来：'+(e.message||e))}
+  }catch(e){if(g===gen)say('Can’t draw this line: '+(e.message||e))}
   busy=false;
 }
 function blit(i,x0,x1,px,py,f,u=1e9,d=1e9){
@@ -143,7 +149,7 @@ function draw(){
     let y=vy;for(let l=s.line;l<lines.length&&y-lines[l].up<H;l++){const n=lines[l];if(l>s.line)y+=n.up;for(let j=n.from;j<=n.to;j++){const q=segs[j];want.add(q.r);end=j;if(q.jump)turn(16+q.lx-unit()*.8,y,unit());blit(q.r,q.x0,q.x1,16+q.lx,y,q.f,n.up,n.dn)}y+=n.dn+unit()}
     if(auto.on||auto.count){m.hidden=false;const l=lines[s.line];m.style.cssText=`left:${16+s.lx}px;width:${s.w}px;top:${Math.max(0,vy-l.up-4)}px;height:${l.up+l.dn+8}px`}
   }
-  const part=M[s.m].segs,pn=part.findIndex(q=>q.x0===s.x0)+1;$('where').textContent=`第 ${s.m+1} 小节${part.length>1?`，第 ${pn} 段`:''}${s.v>1?`（第 ${s.v} 遍）`:''} · 共 ${M.length}`;
+  const part=M[s.m].segs,pn=part.findIndex(q=>q.x0===s.x0)+1;$('where').textContent=`Bar ${s.m+1} of ${M.length}${part.length>1?`, part ${pn}`:''}${s.v>1?`, time ${s.v}`:''}`;
   room=Math.max(7,want.size+3);const base=want.size;for(let k=end+1;k<segs.length&&want.size<base+2&&want.size<Math.max(5,base);k++)want.add(segs[k].r);
   need([...want]);
 }
@@ -156,7 +162,7 @@ function go(d){
   else if(S.step==='half'){n+=d;while(segs[n+d]&&Math.abs(segs[n+d].X-s.X)<=W*.5)n+=d}
   else{let k=S.step==='bar2'?2:1;while(k&&segs[n+d]){n+=d;if(segs[n].bar||S.step==='bar1')k--}}
   n=Math.max(0,Math.min(segs.length-1,n));
-  if(n===cur){if(d>0)say('已经到最后了');return}
+  if(n===cur){if(d>0)say('This is the end');return}
   move(n);
 }
 // Auto-scroll: every measure lasts beats x 60 / bpm seconds. auto.b is the measure in playing order, auto.t when it began.
@@ -174,7 +180,7 @@ function pause(){cancelAnimationFrame(auto.raf);const was=auto.on||auto.count;au
 function run(t){
   if(!auto.on)return;if(t-auto.last>1000)auto.t+=t-auto.last;const dt=Math.max(0,t-auto.last);auto.last=t;
   const D=span();while(t-auto.t>=D){auto.t+=D;auto.b++}
-  if(auto.b>=V.length-1){auto.fin=true;pause();say('到最后了。再踩一下，从头开始。',5000);return}
+  if(auto.b>=V.length-1){auto.fin=true;pause();say('The end. Press again to start from the top.',5000);return}
   const v=V[auto.b],x=v.X+Math.max(0,t-auto.t)/D*(V[auto.b+1].X-v.X);let n=v.from;while(n+1<V[auto.b+1].from&&segs[n+1].X<=x)n++;
   if(smooth()){if(n!==cur){cur=n;place()}cancelAnimationFrame(anim);const want=x-lead();off+=(want-off)*(Math.abs(want-off)>W*.02?Math.min(1,dt/90):1);vy+=(rest()-vy)*Math.min(1,dt/160);draw()}
   else if(n!==cur)move(n,true);
@@ -183,38 +189,77 @@ function run(t){
 function place(){piece.pos={row:segs[cur].r,x:segs[cur].x0,v:segs[cur].v};clearTimeout(move.t);move.t=setTimeout(save,1500)}
 function move(n,keep){
   $('msg').textContent='';auto.fin=false;if(!keep&&auto.on)pause();cur=n;piece.pos={row:segs[n].r,x:segs[n].x0,v:segs[n].v};clearTimeout(move.t);move.t=setTimeout(save,1500);
+  glide();
+}
+function glide(){
   cancelAnimationFrame(anim);const a=off,b=target(),c=vy,e=rest(),t0=performance.now(),T=S.view==='wrap'||matchMedia('(prefers-reduced-motion:reduce)').matches?0:220;
   const f=t=>{const q=T?Math.min(1,Math.max(0,(t-t0)/T)):1;const k=1-(1-q)**3;off=a+(b-a)*k;vy=c+(e-c)*k;draw();if(q<1)anim=requestAnimationFrame(f)};f(performance.now());
 }
 
 // Look up or down by hand. The next step brings the staff back.
 const tall=()=>S.view==='wrap'?lines[segs[cur].line].up+lines[segs[cur].line].dn+20>H:up+dn+12>H;
-const peek=y=>{if(!segs[cur])return;if(S.view==='strip'&&!tall()){S.y=Math.max(0,Math.min(1,(y-6-up)/Math.max(1,H-up-dn-12)));keep();vy=rest();draw();return}
+const peek=y=>{if(!segs[cur])return;cancelAnimationFrame(anim);off=target();if(S.view==='strip'&&!tall()){S.y=Math.max(0,Math.min(1,(y-6-up)/Math.max(1,H-up-dn-12)));keep();vy=rest();draw();return}
   const u=S.view==='wrap'?lines[segs[cur].line].up:up,d=S.view==='wrap'?lines[segs[cur].line].dn:dn;vy=Math.max(Math.min(H-6-d,rest()),Math.min(Math.max(6+u,rest()),y));draw()};
 function autoUi(){
-  const on=S.auto!=='off',live=auto.on||auto.count>0;$('tempo').hidden=!on;$('stepG').hidden=on;$('run').textContent=live?'暂停':'开始';
-  $('bpm').value=piece?.bpm||60;$('bpmOut').textContent=`速度：每分钟 ${piece?.bpm||60} 拍`;$('beatOut').textContent=`每小节 ${piece?.beats||4} 拍`;
+  const on=S.auto!=='off',live=auto.on||auto.count>0;$('tempo').hidden=!on;$('stepG').hidden=on;$('run').textContent=live?'Pause':'Start';
+  $('bpm').value=piece?.bpm||60;$('bpmOut').textContent=`Speed: ${piece?.bpm||60} beats a minute`;$('beatOut').textContent=`${plural(piece?.beats||4,'beat')} a bar`;
 }
-const STEPS={strip:[['bar1','1 小节'],['bar2','2 小节'],['half','半个屏幕']],wrap:[['line','一行'],['page','一屏']]};
+const STEPS={strip:[['bar1','1 bar'],['bar2','2 bars'],['half','Half a screen']],wrap:[['line','1 line'],['page','1 screen']]};
+const sizeUi=()=>{$('sizeOut').textContent=S.size.toFixed(1)+'×';if(!slide)$('zoom').value=Math.log(S.size);$('zoom').setAttribute('aria-valuetext',S.size.toFixed(1)+' times printed size')};
 function ui(){
   autoUi();
-  $('sizeOut').textContent=S.size.toFixed(1)+' 倍';
+  sizeUi();
   const k=S.view==='wrap'?'wstep':'step',g=$('stepG');g.dataset.k=k;g.querySelectorAll('button,p').forEach(b=>b.remove());
   for(const [v,t] of STEPS[S.view]){const b=document.createElement('button');b.dataset.v=v;b.textContent=t;g.append(b)}
-  if(split&&S.view==='strip'&&S.step!=='half'){const p=document.createElement('p');p.textContent='有些小节比屏幕宽，会分几步走完。';g.append(p)}
+  if(split&&S.view==='strip'&&S.step!=='half'){const p=document.createElement('p');p.textContent='Some bars are wider than the screen, so they take more than one press.';g.append(p)}
   document.documentElement.dataset.paper=S.paper;$('fitBtn').setAttribute('aria-pressed',String(!!S.fit));$('impBtn').classList.toggle('main',!!piece?.demo);
   document.querySelectorAll('#panel [data-v]').forEach(b=>b.setAttribute('aria-pressed',String(S[b.parentNode.dataset.k]===b.dataset.v)));
   const dark=S.paper==='black'||S.paper==='yellow';stage.classList.toggle('dark',dark);
   stage.style.background={white:'#fff',cream:'#fbe9b7',black:'#fff',yellow:'#ffe53b'}[S.paper];
   cv.style.filter=dark?'contrast(1.25) invert(1) hue-rotate(180deg)':'contrast(1.25)';
 }
-$('panel').addEventListener('click',e=>{const b=e.target.closest('[data-v]');if(!b)return;const k=b.parentNode.dataset.k;if(k==='auto')pause();S[k]=b.dataset.v;keep();layout();if(k==='auto'&&S.auto!=='off')say('踩前进开始，再踩一下暂停；踩后退就退一小节。',5000)});
+$('panel').addEventListener('click',e=>{const b=e.target.closest('[data-v]');if(!b)return;const k=b.parentNode.dataset.k;if(k==='auto')pause();S[k]=b.dataset.v;keep();layout();if(k==='auto'&&S.auto!=='off')say('Forward pedal: start or pause. Back pedal: go back one bar.',5000)});
 $('bpm').addEventListener('input',e=>{if(!piece)return;const D=span(),t=performance.now(),q=(t-auto.t)/D;piece.bpm=+e.target.value;if(auto.on)auto.t=t-q*span();autoUi();clearTimeout(move.t);move.t=setTimeout(save,800)});
 $('bpm').addEventListener('change',e=>e.target.blur());
 const beats=d=>{if(!piece)return;pause();piece.beats=Math.max(1,Math.min(12,(piece.beats||4)+d));autoUi();save()};$('beatM').onclick=()=>beats(-1);$('beatP').onclick=()=>beats(1);$('run').onclick=()=>{play(true,true);go(1)};
-const size=v=>{S.fit=false;S.size=Math.round(Math.max(1,Math.min(7,v))*10)/10;keep();ui();clearTimeout(size.t);size.t=setTimeout(layout,60)};
-$('minus').onclick=()=>size(Math.ceil(S.size*2-1.01)/2);$('plus').onclick=()=>size(Math.floor(S.size*2+1.01)/2);
-$('fitBtn').onclick=()=>{S.fit=true;keep();layout()};
+// Changing the note size. While it changes, the bar he is on stays where it is and the existing pictures stretch.
+let zoom=null,sizing=0,goal=0;
+const clampSize=v=>Math.max(1,Math.min(7,v));
+function zoomTo(v){
+  if(!segs[cur])return;
+  if(!zoom){const s=segs[cur];cancelAnimationFrame(anim);zoom={row:s.r,x:s.x0,v:s.v,from:S.size,raf:0}}
+  S.fit=false;S.size=clampSize(v);if(!zoom.raf)zoom.raf=requestAnimationFrame(()=>{zoom.raf=0;zoomFrame()});
+}
+// Wrapped lines would break in new places at every frame, so there the picture is scaled and wrapped again at the end.
+function zoomFrame(){
+  if(S.view==='wrap'){cv.style.transformOrigin=`16px ${vy}px`;cv.style.transform=`scale(${S.size/zoom.from})`;sizeUi()}else layout();
+}
+function zoomEnd(fit){
+  if(!zoom)return;cancelAnimationFrame(zoom.raf);if(S.view==='strip')layout();const at=zoom,a=off,b=vy;zoom=null;cv.style.transform='';
+  S.fit=!!fit;S.size=Math.round(S.size*100)/100;keep();layout(at);if(S.view==='strip'){off=a;vy=b;glide()}
+}
+function sizeBy(to,fit){
+  cancelAnimationFrame(sizing);slide=null;goal=clampSize(to);const from=S.size,t0=performance.now(),T=matchMedia('(prefers-reduced-motion:reduce)').matches?0:240+450*Math.abs(Math.log(goal/from));
+  const f=t=>{const q=T?Math.min(1,Math.max(0,(t-t0)/T)):1;zoomTo(from*(goal/from)**(1-(1-q)**3));if(q<1)sizing=requestAnimationFrame(f);else{sizing=0;zoomEnd(fit)}};f(performance.now());
+}
+const setSize=v=>{S.fit=false;S.size=clampSize(v);keep();layout()};
+// The size follows the slider with a short lag, so tapping far along the track glides too.
+let slide=null;
+$('zoom').addEventListener('input',e=>{
+  if(slide){slide.to=+e.target.value;slide.done=false;return}
+  cancelAnimationFrame(sizing);const m=slide={to:+e.target.value,at:Math.log(S.size),last:performance.now(),done:false};
+  const f=t=>{if(slide!==m)return;const dt=Math.min(20,Math.max(0,t-m.last)),far=(m.to-m.at)*(1-Math.exp(-dt/90)),most=dt*.004;m.at+=Math.max(-most,Math.min(most,far));m.last=t;const there=Math.abs(m.to-m.at)<.002;if(there)m.at=m.to;zoomTo(Math.exp(m.at));
+    if(there&&m.done){slide=null;sizing=0;zoomEnd()}else sizing=requestAnimationFrame(f)};sizing=requestAnimationFrame(f)});
+$('zoom').addEventListener('change',e=>{if(slide)slide.done=true;e.target.blur()});
+// A tap is one small step. Holding keeps going until the finger lifts.
+for(const [id,d] of [['minus',-1],['plus',1]]){
+  const b=$(id);let wait=0,held=false;
+  b.addEventListener('pointerdown',()=>{held=false;wait=setTimeout(()=>{held=true;cancelAnimationFrame(sizing);slide=null;let last=performance.now();const f=t=>{zoomTo(S.size*Math.exp(d*Math.min(60,Math.max(0,t-last))*.0007));last=t;sizing=requestAnimationFrame(f)};sizing=requestAnimationFrame(f)},320)});
+  const stop=()=>{clearTimeout(wait);if(held&&sizing){cancelAnimationFrame(sizing);sizing=0;zoomEnd()}};
+  for(const t of ['pointerup','pointercancel','pointerleave'])b.addEventListener(t,stop);
+  b.onclick=()=>{if(held){held=false;return}sizeBy(Math.round(((sizing?goal:S.size)+d*.2)*10)/10)};
+}
+$('fitBtn').onclick=()=>{if(segs[cur])sizeBy(fitSize(),true)};
 
 const FWD=['ArrowRight','ArrowDown','PageDown',' ','Enter'],BACK=['ArrowLeft','ArrowUp','PageUp','Backspace'];let odd='';
 addEventListener('keydown',e=>{
@@ -226,13 +271,13 @@ addEventListener('keydown',e=>{
   if(e.key==='Tab'){if(playing){e.preventDefault();if(!e.repeat)go(e.shiftKey?-1:1)}return}
   if((e.key===' '||e.key==='Enter')&&e.target.closest?.('button:focus-visible,label')&&!document.body.classList.contains('play'))return;
   const d=S.fwd.includes(e.key)?1:S.back.includes(e.key)?-1:FWD.includes(e.key)?1:BACK.includes(e.key)?-1:0;
-  if(S.ud==='pan'&&(e.key==='ArrowUp'||e.key==='ArrowDown')&&!S.fwd.includes(e.key)&&!S.back.includes(e.key)){e.preventDefault();$('asF').hidden=$('asB').hidden=true;$('pedal').textContent=e.key==='ArrowUp'?'收到：上':'收到：下';if(S.view==='wrap'&&!tall())return go(e.key==='ArrowUp'?-1:1);peek(vy+(e.key==='ArrowUp'?1:-1)*H*.25);return}
+  if(S.ud==='pan'&&(e.key==='ArrowUp'||e.key==='ArrowDown')&&!S.fwd.includes(e.key)&&!S.back.includes(e.key)){e.preventDefault();$('asF').hidden=$('asB').hidden=true;$('pedal').textContent=e.key==='ArrowUp'?'Received: up':'Received: down';if(S.view==='wrap'&&!tall())return go(e.key==='ArrowUp'?-1:1);peek(vy+(e.key==='ArrowUp'?1:-1)*H*.25);return}
   if(e.repeat){if(d)e.preventDefault();return}
   $('asF').hidden=$('asB').hidden=!!d;
-  if(d){e.preventDefault();$('pedal').textContent=d>0?'收到：前进':'收到：后退';go(d)}
-  else{odd=e.key;$('pedal').textContent=`收到按键“${e.key}”，还没有设定。`}
+  if(d){e.preventDefault();$('pedal').textContent=d>0?'Received: forward':'Received: back';go(d)}
+  else{odd=e.key;$('pedal').textContent=`Received the key “${e.key}”. It isn’t set up yet.`}
 },true);
-const learn=(to,from)=>{S[from]=S[from].filter(k=>k!==odd);S[to]=[...new Set([...S[to],odd])];keep();$('asF').hidden=$('asB').hidden=true;$('pedal').textContent='设好了，再踩一下试试。'};
+const learn=(to,from)=>{S[from]=S[from].filter(k=>k!==odd);S[to]=[...new Set([...S[to],odd])];keep();$('asF').hidden=$('asB').hidden=true;$('pedal').textContent='Done. Press it again to test.'};
 $('asF').onclick=()=>learn('fwd','back');$('asB').onclick=()=>learn('back','fwd');
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(b&&!b.matches(':focus-visible'))b.blur()});
 
@@ -242,42 +287,44 @@ const wake=async()=>{try{lock=await navigator.wakeLock.request('screen')}catch{l
 function play(on,quiet){
   document.body.classList.toggle('play',on);
   if(on){wake();if(!installed&&!quiet)try{document.documentElement.requestFullscreen?.()?.catch?.(()=>{})}catch{}
-    if(!quiet)say(S.auto==='off'?'踩踏板，或点右边前进、左边后退。':'踩前进：开始或暂停。踩后退：退一小节。',4000)}
+    if(!quiet)say(S.auto==='off'?'Press the pedal, or tap right to go forward, left to go back.':'Forward pedal: start or pause. Back pedal: go back one bar.',4000)}
   else{lock?.release?.().catch(()=>{});lock=null;$('msg').textContent='';draw()}
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();if(!document.hidden&&document.body.classList.contains('play'))wake()});
 $('playBtn').onclick=()=>play(true);$('menu').onclick=()=>{pause();play(false)};
-let down=null;
-stage.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;down={x:e.clientX,y:e.clientY,off,vy,dir:''};stage.setPointerCapture(e.pointerId)});
-stage.addEventListener('pointermove',e=>{if(!down)return;const dx=e.clientX-down.x,dy=e.clientY-down.y;
+let down=null,pinch=null;const touches=new Map,spread=()=>{const [a,b]=[...touches.values()];return Math.max(20,Math.hypot(a.x-b.x,a.y-b.y))};
+const lift=e=>{touches.delete(e.pointerId);if(pinch&&touches.size<2){pinch=null;zoomEnd()}};
+stage.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;touches.set(e.pointerId,{x:e.clientX,y:e.clientY});stage.setPointerCapture(e.pointerId);
+  if(touches.size===2){down=null;cancelAnimationFrame(sizing);sizing=0;slide=null;if(auto.on||auto.count)pause();pinch={d:spread(),size:S.size}}if(pinch)return;down={x:e.clientX,y:e.clientY,off,vy,dir:''}});
+stage.addEventListener('pointermove',e=>{if(touches.has(e.pointerId))touches.set(e.pointerId,{x:e.clientX,y:e.clientY});if(pinch&&touches.size===2)return zoomTo(pinch.size*spread()/pinch.d);if(!down)return;const dx=e.clientX-down.x,dy=e.clientY-down.y;
   if(!down.dir&&Math.hypot(dx,dy)>12){down.dir=Math.abs(dy)>Math.abs(dx)?'y':'x';cancelAnimationFrame(anim);if(auto.on||auto.count)pause();down.off=off;down.vy=vy}
   if(down.dir==='y'&&segs[cur]&&(tall()||S.view==='strip'))peek(down.vy+dy);
   if(down.dir==='x'&&S.view==='strip'){off=down.off-dx;draw()}});
-stage.addEventListener('pointerup',e=>{if(!down)return;const d=down,dx=e.clientX-d.x,dy=e.clientY-d.y;down=null;if(!segs[cur])return;
+stage.addEventListener('pointerup',e=>{lift(e);if(!down)return;const d=down,dx=e.clientX-d.x,dy=e.clientY-d.y;down=null;if(!segs[cur])return;
   if(!d.dir&&!document.body.classList.contains('play'))return play(true);
   if(!d.dir)return go(e.clientX-stage.getBoundingClientRect().left<W/3?-1:1);
   if(d.dir==='y'&&(tall()||S.view==='strip'))return;
   if(S.view==='wrap'){const f=(d.dir==='y'?dy:dx)<0?1:-1,l=Math.max(0,Math.min(lines.length-1,segs[cur].line+f));return move(lines[l].from)}
   let n=0;segs.forEach((s,i)=>{if(s.X-lead()<=off+s.w*.5)n=i});move(n)});
-stage.addEventListener('pointercancel',()=>{down=null;off=target();vy=rest();draw()});
+stage.addEventListener('pointercancel',e=>{lift(e);down=null;off=target();vy=rest();draw()});
 new ResizeObserver(()=>layout()).observe(stage);
 
 $('file').addEventListener('change',async e=>{
   const fs=[...e.target.files];e.target.value='';if(!fs.length)return;$('lib').classList.remove('on');
   try{const files=[];for(const f of fs)files.push({type:f.type||(/\.pdf$/i.test(f.name)?'application/pdf':'image/jpeg'),buf:await f.arrayBuffer()});
     await open({id:Date.now()+'-'+Math.random().toString(36).slice(2,7),name:fs[0].name.replace(/\.[^.]+$/,''),files,at:Date.now()})}
-  catch(x){say('读不到这个文件：'+(x.message||x),6000)}
+  catch(x){say('Can’t read this file: '+(x.message||x),6000)}
 });
 $('libBtn').onclick=async()=>{pause();const L=$('list');L.textContent='';$('lib').classList.add('on');let all=[];
   try{all=await store('readonly',s=>s.getAll())}catch{}
-  if(!all.length)L.textContent='还没有存谱。按上面的“导入乐谱”。';
-  all.sort((a,b)=>b.at-a.at).forEach(p=>{const d=document.createElement('div'),t=document.createElement('span'),o=document.createElement('button'),x=document.createElement('button');d.className='item';t.textContent=p.name;o.textContent='打开';x.textContent='删除';
+  if(!all.length)L.textContent='No saved music yet. Press Import music above.';
+  all.sort((a,b)=>b.at-a.at).forEach(p=>{const d=document.createElement('div'),t=document.createElement('span'),o=document.createElement('button'),x=document.createElement('button');d.className='item';t.textContent=p.name;o.textContent='Open';x.textContent='Delete';
     o.onclick=()=>{$('lib').classList.remove('on');open(p)};
-    x.onclick=async()=>{if(x.dataset.sure){await store('readwrite',s=>s.delete(p.id));d.remove();if(piece?.id===p.id)demo()}else{x.dataset.sure=1;x.textContent='确定删除？'}};
+    x.onclick=async()=>{if(x.dataset.sure){await store('readwrite',s=>s.delete(p.id));d.remove();if(piece?.id===p.id)demo()}else{x.dataset.sure=1;x.textContent='Really delete?'}};
     d.append(t,o,x);L.append(d)})};
 $('libDone').onclick=()=>$('lib').classList.remove('on');
 
-const MARKS=[['bar','小节线'],['start','反复开始'],['end','反复结束'],['v1','一房子'],['v2','二房子'],['dc','D.C.'],['ds','D.S.'],['segno','Segno'],['tocoda','To Coda'],['coda','Coda'],['fine','Fine']];let tool='bar';
+const MARKS=[['bar','Barline'],['start','Repeat start'],['end','Repeat end'],['v1','1st ending'],['v2','2nd ending'],['dc','D.C.'],['ds','D.S.'],['segno','Segno'],['tocoda','To Coda'],['coda','Coda'],['fine','Fine']];let tool='bar';
 $('tools').innerHTML=MARKS.map(([k,t])=>`<button data-t="${k}">${t}</button>`).join('');
 const pick=t=>{tool=t;document.querySelectorAll('#tools button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.t===t)))};pick('bar');
 $('tools').onclick=e=>{const b=e.target.closest('button');if(b){addMode(false);pick(b.dataset.t)}};
@@ -299,20 +346,20 @@ function boxes(d,i){
       b.querySelectorAll('em').forEach(n=>n.remove());const e=[r.left,...r.bars.filter(x=>x<r.right-r.sp*1.6),r.right];for(let k=1;k<e.length;k++){const t=MARKS.filter(([m])=>(r.marks||[]).some(q=>q.t===m&&q.x>=e[k-1]&&q.x<e[k])).map(m=>m[1]);if(!t.length)continue;const n=document.createElement('em');n.textContent=t.join(' ');n.style.left=pc((e[k-1]-r.left)/(r.right-r.left));n.style.maxWidth=pc((e[k]-e[k-1])/(r.right-r.left));b.append(n)}};bars();
     b.onclick=e=>{if(e.target!==b)return;const q=b.getBoundingClientRect(),x=r.left+(e.clientX-q.left)/q.width*(r.right-r.left),at=[r.left,...r.bars.filter(v=>v<r.right-r.sp*1.6),r.right],z=at.findIndex((v,n)=>n&&x<v);if(tool!=='bar'){if(z<1)return;r.marks=r.marks||[];const had=r.marks.filter(m=>m.t===tool&&m.x>=at[z-1]&&m.x<at[z]);if(had.length)r.marks=r.marks.filter(m=>!had.includes(m));else r.marks.push({t:tool,x:(at[z-1]+at[z])/2});bars();return}const k=r.bars.findIndex(v=>Math.abs(v-x)<r.sp*1.3);k>=0?r.bars.splice(k,1):r.bars.push(x);r.bars.sort((a,z)=>a-z);bars()};
     for(const c of 'tb'){const u=document.createElement('u');u.className=c;u.onpointerdown=e=>{e.preventDefault();u.setPointerCapture(e.pointerId);u.onpointermove=m=>{const y=(m.clientY-d.getBoundingClientRect().top)/d.clientWidth*A;if(c==='t')r.top=Math.max(0,Math.min(y,r.y0));else r.bottom=Math.min(h,Math.max(y,r.y1));put()}};u.onpointerup=()=>u.onpointermove=null;b.append(u)}
-    const x=document.createElement('button');x.textContent='不要这行';x.onclick=()=>{piece.rows.splice(piece.rows.indexOf(r),1);b.remove()};b.append(x);d.append(b)}
+    const x=document.createElement('button');x.textContent='Remove line';x.onclick=()=>{piece.rows.splice(piece.rows.indexOf(r),1);b.remove()};b.append(x);d.append(b)}
 }
 $('fixBtn').onclick=showFix;$('addRow').onclick=()=>addMode(!adding);
 $('fixDone').onclick=()=>{$('fix').classList.remove('on');gen++;cache.clear();save();layout()};
 $('redo').onclick=async()=>{$('fix').classList.remove('on');await open(piece,true);showFix()};
 
-const demo=()=>open({id:'demo',demo:true,name:'示例：巴赫第一大提琴组曲 前奏曲（开头）',files:[{type:'image/svg+xml',buf:new TextEncoder().encode($('demo').textContent.trim()).buffer}]});
+const demo=()=>open({id:'demo',demo:true,name:'Example: Bach Cello Suite No. 1, Prelude',files:[{type:'image/svg+xml',buf:new TextEncoder().encode($('demo').textContent.trim()).buffer}]});
 ui();
 (async()=>{let p=null;if(S.last)try{p=await store('readonly',s=>s.get(S.last))}catch{}await(p?open(p):demo());if(document.body.classList.contains('play'))play(true,true)})();
 if(HOME){
   navigator.storage?.persist?.().catch(()=>{});
-  navigator.serviceWorker?.register('sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{$('offline').textContent='已经可以离线使用。'}).catch(()=>{});
+  navigator.serviceWorker?.register('sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{$('offline').textContent=' Ready to use offline.'}).catch(()=>{});
   let seen=false;try{seen=localStorage.getItem('hint')==='1'}catch{}
   $('hint').hidden=installed||seen;$('hintX').onclick=()=>{$('hint').hidden=true;try{localStorage.setItem('hint','1')}catch{}};
 }
-window.__t={auto,size,get V(){return V},get off(){return off},get vy(){return vy},get H(){return H},get W(){return W},lead,get lines(){return lines},unroll,get M(){return M},get piece(){return piece},get segs(){return segs},get cur(){return cur},get cache(){return cache},S};
+window.__t={auto,size:setSize,get zooming(){return !!zoom},unit,get V(){return V},get off(){return off},get vy(){return vy},get H(){return H},get W(){return W},lead,get lines(){return lines},unroll,get M(){return M},get piece(){return piece},get segs(){return segs},get cur(){return cur},get cache(){return cache},S};
 }

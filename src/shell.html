@@ -1,7 +1,7 @@
 <!DOCTYPE html>
-<html lang="zh-CN"><head><meta charset="utf-8">
-<title>大谱阅读器</title>
-<meta name="claude:search" content="A large-print sheet music reader for tablets. It imports a PDF or photos of a score, finds staff lines and barlines, and shows the music greatly enlarged as one long strip or re-wrapped large lines. Repeats are written out in playing order. A Bluetooth foot pedal, keyboard or tap moves by measure, or it scrolls by itself at a set tempo. Also known as a low-vision music stand, score magnifier or hands-free page turner. Interface in Chinese, large plain controls under a full-screen score.">
+<html lang="en"><head><meta charset="utf-8">
+<title>Big Score</title>
+<meta name="claude:search" content="A large-print sheet music reader for tablets. It imports a PDF or photos of a score, finds staff lines and barlines, and shows the music greatly enlarged as one long strip or re-wrapped large lines. Repeats are written out in playing order. A Bluetooth foot pedal, keyboard or tap moves by measure, or it scrolls by itself at a set tempo. Also known as a low-vision music stand, score magnifier or hands-free page turner. Interface in English, large plain controls under a full-screen score.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 :root{color-scheme:light;--bg:#fff;--fg:#111;--btn:#e6e8ec;--line:#767b84;--pri:#0a5cff;--pon:#fff;--mark:#0a5cff}
@@ -12,7 +12,7 @@
 [hidden]{display:none!important}
 html,body{height:100%;margin:0}
 body{display:flex;flex-direction:column;background:#000;color:var(--fg);font:20px/1.4 -apple-system,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif;overflow:hidden;-webkit-text-size-adjust:100%}
-button,.file{font:inherit;font-weight:600;color:var(--fg);background:var(--btn);border:0;border-radius:14px;min-height:60px;padding:8px 20px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;touch-action:manipulation;white-space:nowrap}
+button,.file{font:inherit;font-weight:600;color:var(--fg);background:var(--btn);border:0;border-radius:14px;min-height:60px;padding:8px 20px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;touch-action:manipulation;white-space:nowrap;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 button[aria-pressed=true]{background:var(--fg);color:var(--bg)}
 button[aria-pressed=true]::before{content:"✓";margin-right:.35em}
 button:focus-visible,#file:focus-visible~#main,input:focus-visible{outline:4px solid var(--pri);outline-offset:2px}
@@ -35,22 +35,26 @@ output{min-width:4em;text-align:center;font-weight:600;font-variant-numeric:tabu
 #panel{background:var(--bg);overflow:auto;overscroll-behavior:contain;padding:0 20px calc(20px + env(safe-area-inset-bottom,0px));border-top:2px solid var(--line);max-height:52%}
 #panel header{position:sticky;top:0;background:var(--bg);display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 0;margin:0 0 6px;border-bottom:2px solid var(--line);z-index:1}
 h2{font-size:28px;line-height:1.2;margin:0}
-.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;align-items:center;margin:0 0 22px}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;align-items:center;margin:0 0 22px}
 .g>b,.g>p,.g>#pedal,.g>.wide{grid-column:1/-1}.g>p{margin:0}
-.g button{padding:6px 10px}
+.g button,.g .file{padding:6px 10px;white-space:normal;line-height:1.2;text-align:center}
 .g .zoom{justify-content:space-between}
 .g[data-k=paper] button{border:3px solid var(--line)}
 .g[data-k=paper] [data-v=white]{background:#fff;color:#111}.g[data-k=paper] [data-v=cream]{background:#fbe9b7;color:#1c1200}.g[data-k=paper] [data-v=black]{background:#000;color:#fff}.g[data-k=paper] [data-v=yellow]{background:#000;color:#ffe53b}
 .g[data-k=paper] [aria-pressed=true]{border-color:var(--pri)}
-input[type=range]{width:100%;height:48px;margin:0;accent-color:var(--pri)}
-@media(min-width:1000px){#panel{position:absolute;right:0;top:0;bottom:0;width:430px;max-height:none;border-top:0;border-left:2px solid var(--line)}}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:56px;margin:0;background:none;touch-action:none}
+input[type=range]::-webkit-slider-runnable-track{height:12px;border-radius:6px;background:var(--line)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:44px;height:44px;margin-top:-16px;border-radius:50%;background:var(--pri);border:4px solid var(--bg);box-shadow:0 0 0 2px var(--pri)}
+input[type=range]::-moz-range-track{height:12px;border-radius:6px;background:var(--line)}
+input[type=range]::-moz-range-thumb{width:36px;height:36px;border-radius:50%;background:var(--pri);border:4px solid var(--bg);box-shadow:0 0 0 2px var(--pri)}
+@media(min-width:1000px){#panel{position:absolute;right:0;top:0;bottom:0;width:430px;max-height:none;border-top:0;border-left:2px solid var(--line)}body:not(.play) #msg{left:calc(50% - 215px);max-width:calc(100% - 470px)}}
 body.play #panel{display:none}
 body:not(.play) #menu{display:none}
 .sheet{position:fixed;inset:0;background:var(--bg);color:var(--fg);overflow:auto;z-index:5;padding:16px;display:none}
 .sheet.on{display:block}
 .sheet>div{max-width:1000px;margin:auto}
 .sheet h2{margin:8px 0}
-.sheet p{max-width:46ch;margin:6px 0 14px}
+.sheet p{max-width:68ch;margin:6px 0 14px}
 .bar{position:sticky;top:-16px;background:var(--bg);padding:10px 0;display:flex;gap:10px;flex-wrap:wrap;z-index:3}
 .pg{position:relative;margin:0 0 24px;background:#fff;touch-action:pan-y}
 .pg canvas{display:block;width:100%;height:auto;outline:1px solid #8886}
@@ -66,27 +70,27 @@ body:not(.play) #menu{display:none}
 .item span{flex:1;overflow-wrap:anywhere;font-weight:600;font-size:22px}
 </style></head>
 <body class="play">
-<input id="file" type="file" accept="application/pdf,image/*" multiple aria-label="导入乐谱">
+<input id="file" type="file" accept="application/pdf,image/*" multiple aria-label="Import music">
 <div id="main">
-<div id="stage"><canvas id="cv" role="img" aria-label="放大的乐谱"></canvas><div id="mark"></div><div id="msg" role="status"></div><div id="count" aria-live="assertive"></div><button id="menu" aria-label="菜单" aria-controls="panel"><span aria-hidden="true">☰</span></button></div>
-<div id="panel" role="region" aria-label="菜单">
-<header><div id="title"><h1 id="name">大谱阅读器</h1><div id="where"></div></div><button id="playBtn" class="main">开始拉琴</button></header>
-<div class="g"><b>谱</b><label class="file" id="impBtn" for="file">导入乐谱</label><button id="libBtn">我的谱</button></div>
-<div class="g"><b>音符大小</b><div class="zoom wide"><button id="minus" aria-label="音符缩小">－</button><output id="sizeOut"></output><button id="plus" aria-label="音符放大">＋</button></div><button id="fitBtn" class="wide">刚好占满屏幕</button></div>
-<div class="g" data-k="paper"><b>颜色</b><button data-v="white">白底黑字</button><button data-v="cream">米黄底</button><button data-v="black">黑底白字</button><button data-v="yellow">黑底黄字</button></div>
-<div class="g" data-k="view"><b>排法</b><button data-v="strip">一长行</button><button data-v="wrap">换行大谱</button></div>
-<div class="g" data-k="auto" style="grid-template-columns:1fr"><b>怎么前进</b><button data-v="off">踩一下，走一步</button><button data-v="smooth">自动：慢慢滑动</button><button data-v="jump">自动：一格一格</button></div>
-<div class="g" id="stepG" data-k="step"><b>每踩一下，走</b></div>
-<div class="g" id="tempo" hidden><b id="bpmOut"></b><input class="wide" id="bpm" type="range" min="20" max="180" step="1" aria-label="每分钟几拍"><div class="zoom wide"><button id="beatM" aria-label="每小节少一拍">－</button><output id="beatOut"></output><button id="beatP" aria-label="每小节多一拍">＋</button></div><button id="run" class="wide">开始</button><p>踩前进：开始或暂停。踩后退：退一小节。</p></div>
-<div class="g" data-k="rep"><b>反复</b><button data-v="on">照谱反复</button><button data-v="off">不反复</button></div>
-<div class="g" data-k="thick"><b>线条</b><button data-v="0">原样</button><button data-v="1">粗一点</button><button data-v="2">更粗</button></div>
-<div class="g"><b>试踏板</b><span id="pedal">踩一下，这里会显示有没有收到。</span><button id="asF" hidden>用它前进</button><button id="asB" hidden>用它后退</button></div>
-<div class="g" data-k="ud"><b>踏板的上下键</b><button data-v="step">前进后退</button><button data-v="pan">上下看</button></div>
-<div class="g"><b>小节或反复认错了？</b><button id="fixBtn" class="wide">检查小节</button></div>
+<div id="stage"><canvas id="cv" role="img" aria-label="Enlarged music"></canvas><div id="mark"></div><div id="msg" role="status"></div><div id="count" aria-live="assertive"></div><button id="menu" aria-label="Menu" aria-controls="panel"><span aria-hidden="true">☰</span></button></div>
+<div id="panel" role="region" aria-label="Menu">
+<header><div id="title"><h1 id="name">Big Score</h1><div id="where"></div></div><button id="playBtn" class="main">Start playing</button></header>
+<div class="g"><b>Music</b><label class="file" id="impBtn" for="file">Import music</label><button id="libBtn">My music</button></div>
+<div class="g"><b>Note size</b><div class="zoom wide"><button id="minus" aria-label="Smaller notes">－</button><output id="sizeOut"></output><button id="plus" aria-label="Larger notes">＋</button></div><input class="wide" id="zoom" type="range" min="0" max="1.9459" step="any" aria-label="Note size"><button id="fitBtn" class="wide">Fit to screen</button></div>
+<div class="g" data-k="paper"><b>Colours</b><button data-v="white">Black on white</button><button data-v="cream">Black on cream</button><button data-v="black">White on black</button><button data-v="yellow">Yellow on black</button></div>
+<div class="g" data-k="view"><b>Layout</b><button data-v="strip">One long line</button><button data-v="wrap">Wrapped lines</button></div>
+<div class="g" data-k="auto" style="grid-template-columns:1fr"><b>How the music moves</b><button data-v="off">One pedal press, one step</button><button data-v="smooth">Auto: slide smoothly</button><button data-v="jump">Auto: jump bar by bar</button></div>
+<div class="g" id="stepG" data-k="step"><b>Each press moves</b></div>
+<div class="g" id="tempo" hidden><b id="bpmOut"></b><input class="wide" id="bpm" type="range" min="20" max="180" step="1" aria-label="Beats per minute"><div class="zoom wide"><button id="beatM" aria-label="One beat fewer per bar">－</button><output id="beatOut"></output><button id="beatP" aria-label="One beat more per bar">＋</button></div><button id="run" class="wide">Start</button><p>Forward pedal: start or pause. Back pedal: go back one bar.</p></div>
+<div class="g" data-k="rep"><b>Repeats</b><button data-v="on">Play repeats</button><button data-v="off">Skip repeats</button></div>
+<div class="g" data-k="thick"><b>Line thickness</b><button data-v="0">Normal</button><button data-v="1">Thicker</button><button data-v="2">Thickest</button></div>
+<div class="g"><b>Test the pedal</b><span id="pedal">Press the pedal. This shows whether it was received.</span><button id="asF" hidden>Use for forward</button><button id="asB" hidden>Use for back</button></div>
+<div class="g" data-k="ud"><b>Pedal up and down keys</b><button data-v="step">Forward, back</button><button data-v="pan">Look up and down</button></div>
+<div class="g"><b>Wrong bars or repeats?</b><button id="fixBtn" class="wide">Check bars</button></div>
 </div>
 </div>
-<section class="sheet" id="fix" aria-label="检查小节"><div><h2>检查小节</h2><p>每个蓝框是一行谱，拖蓝色把手可以改上下边。红线是小节线：在框里点一下可以加一条，点在红线上可以去掉。漏掉的行，先按“加一行”，再点那行五线谱的中间。反复：先选下面的记号，再点那个小节；再点一次就去掉。</p><div class="bar"><button id="fixDone">完成</button><button id="addRow" aria-pressed="false">加一行</button><button id="redo">重新识别</button><div id="tools" role="group" aria-label="点小节时加什么"></div></div><div id="pages"></div></div></section>
-<section class="sheet" id="lib" aria-label="我的谱"><div><h2>我的谱</h2><p>谱只存在这台 iPad 的浏览器里，不会上传。清除浏览器数据会一起删掉，请保留原来的文件。</p><div class="bar"><button id="libDone">关闭</button><label class="file main" for="file">导入乐谱</label></div><div id="list"></div></div></section>
+<section class="sheet" id="fix" aria-label="Check bars"><div><h2>Check bars</h2><p>Each blue box is one line of music. Drag its blue handles to move the top or bottom edge. Red lines are barlines: tap inside a box to add one, or tap a red line to remove it. If a line was missed, press Add line, then tap the middle of that staff. For repeats, choose a sign below, then tap the bar. Tap again to remove it.</p><div class="bar"><button id="fixDone">Done</button><button id="addRow" aria-pressed="false">Add line</button><button id="redo">Detect again</button><div id="tools" role="group" aria-label="What a tap adds"></div></div><div id="pages"></div></div></section>
+<section class="sheet" id="lib" aria-label="My music"><div><h2>My music</h2><p>Your music is stored only in this iPad’s browser and is never uploaded. Clearing browser data deletes it too, so keep the original files.</p><div class="bar"><button id="libDone">Close</button><label class="file main" for="file">Import music</label></div><div id="list"></div></div></section>
 <script type="text/plain" id="demo">@@SVG@@</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script>
