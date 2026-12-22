@@ -21,6 +21,62 @@ function skew({W,H,b}){
   return Math.abs(best)<.04?0:best;
 }
 
+// Follow each staff across a curved page. Returns, for every staff, how far its lines sit above or below straight at each x.
+function curves({W,H,b},least=.12){
+  const col=new Uint16Array(W*H),hb=new Uint32Array(40),hw=new Uint32Array(60);
+  for(let x=0;x<W;x++)for(let y=0;y<H;){const v=b[y*W+x];let e=y;while(e<H&&b[e*W+x]===v)e++;const n=e-y;if(v){if(n<40)hb[n]++;for(let k=y;k<e;k++)col[k*W+x]=n}else if(n<60&&n>4)hw[n]++;y=e}
+  const top=(h,a)=>{let k=a,m=-1;for(let i=a;i<h.length-1;i++){const v=h[i-1]+2*h[i]+h[i+1];if(v>m){m=v;k=i}}return k},t=top(hb,1),sp=top(hw,6)+t;
+  if(sp<7)return null;
+  // Keep only thin ink that carries on sideways: staff lines, not beams, noteheads or stems.
+  const step=40,K=Math.ceil(W/step),thin=Math.max(3,sp*.36),run=sp*.9,h=Array.from({length:K},()=>new Float32Array(H));
+  for(let y=1;y<H-1;y++)for(let x=0,a=-1;x<=W;x++){const on=x<W&&[0,-1,1].some(d=>{const v=col[(y+d)*W+x];return v&&v<=thin})&&col[y*W+x]<=thin;
+    if(on){if(a<0)a=x}else if(a>=0){if(x-a>=run)for(let k=a;k<x;k++)h[k/step|0][y]++;a=-1}}
+  const R=[];for(let q=.88;q<=1.121;q+=.02)R.push(sp*q);
+  const C=h.map(g=>{const f=new Float32Array(H);for(let y=1;y<H-1;y++)f[y]=Math.min(1,(g[y-1]+g[y]+g[y+1])/(step*.8));const c=new Float32Array(H);
+    for(let y=2;y<H-sp*4.6;y++)for(const r of R){let s=0,n=0;for(let i=0;i<5;i++){const v=f[Math.round(y+i*r)];s+=v;if(v>.3)n++}if(n<3)continue;s-=Math.max(f[Math.round(y-r)]||0,f[Math.round(y+5*r)]||0)*1.2;if(s>c[y])c[y]=s}return c});
+  const out=[],dead=C.map(()=>new Uint8Array(H));
+  while(out.length<30){
+    const S=[Float32Array.from(C[0],(v,y)=>dead[0][y]?-1:v)],B=[];
+    for(let k=1;k<K;k++){const s=new Float32Array(H).fill(-1e9),q=new Int8Array(H);for(let y=3;y<H-3;y++){for(let d=-3;d<=3;d++){const v=S[k-1][y+d]-Math.abs(d)*.12;if(v>s[y]){s[y]=v;q[y]=d}}s[y]+=dead[k][y]?-1:C[k][y]}S.push(s);B.push(q)}
+    let y=0;const z=S[K-1];for(let i=0;i<H;i++)if(z[i]>z[y])y=i;
+    const ys=[];for(let k=K-1;k>=0;k--){ys[k]=y;if(k)y+=B[k-1][y]}
+    const w=ys.map((y,k)=>dead[k][y]?0:C[k][y]),good=w.filter(v=>v>2.6).length;
+    if(good<K*.25)break;
+    ys.forEach((y,k)=>{for(let i=Math.max(0,Math.round(y-sp*5));i<Math.min(H,y+sp*5);i++)dead[k][i]=1});
+    // Smooth the traced line, trusting the parts where all five lines were clear.
+    const fit=ys.map((_,k)=>{let n=0,sx=0,sy=0,xx=0,xy=0;for(let j=0;j<K;j++){const d=(j-k)/3.2,g=Math.exp(-d*d/2)*Math.max(0,w[j]-1.5);n+=g;sx+=g*(j-k);sy+=g*ys[j];xx+=g*(j-k)**2;xy+=g*(j-k)*ys[j]}const D=n*xx-sx*sx;return n<.5?null:D>1e-6*n?(xx*sy-sx*xy)/D:sy/n});
+    const f=fit.findIndex(v=>v!=null),l=fit.length-1-[...fit].reverse().findIndex(v=>v!=null);for(let k=0;k<K;k++)if(fit[k]==null)fit[k]=k<f?fit[f]:k>l?fit[l]:fit[k-1];
+    const y0=fit.reduce((a,v)=>a+v,0)/K;out.push({y:y0+sp*2,d:fit.map(v=>+(v-y0).toFixed(2))});
+  }
+  out.sort((p,q)=>p.y-q.y);
+  if(!out.length||Math.max(...out.flatMap(o=>o.d.map(Math.abs)))<sp*least)return null;
+  return{step,sp,rows:out};
+}
+
+// On a straightened page the staves are already known: only settle each line and where the staff begins and ends.
+// Trace the straightened page once more and add the small bends that were left.
+function refine(c,m){
+  const q=curves(m,0);if(!q)return false;let hit=0;
+  for(const r of c.rows){const n=q.rows.find(n=>Math.abs(n.y-r.y)<c.sp);if(n){hit++;r.d=r.d.map((v,k)=>+(v+n.d[k]).toFixed(2))}}
+  return hit>0;
+}
+
+function settle({W,H,b},{sp,rows}){
+  const h=new Float32Array(H),need=sp*.9;for(let y=0;y<H;y++)for(let x=0,n=0;x<=W;x++){if(x<W&&b[y*W+x])n++;else{if(n>=need)h[y]+=n;n=0}}
+  const at=y=>(h[y-1]||0)+(h[y]||0)+(h[y+1]||0),out=[];
+  for(const {y} of rows){
+    let best=null;for(let q=.88;q<=1.121;q+=.01)for(let o=-sp*.6;o<=sp*.6;o+=.5){let v=0;for(let i=0;i<5;i++)v+=Math.sqrt(at(Math.round(y+o+(i-2)*sp*q)));if(!best||v>best.v)best={v,o,g:sp*q}}
+    const ys=[0,1,2,3,4].map(i=>{const c=y+best.o+(i-2)*best.g;let n=0,m=0;for(let k=Math.round(c-best.g*.2);k<=c+best.g*.2;k++){const v=(h[k]||0)**2;n+=v;m+=v*k}return n?m/n:c}),g=(ys[4]-ys[0])/4;
+    let from=-1,last=-1,ext=[0,0];
+    for(let x=0;x<W;x++){let n=0;for(const l of ys){for(let k=-3;k<=3;k++)if(b[(Math.round(l)+k)*W+x]){n++;break}}
+      if(n>=4){if(from<0||x-last>g*5)from=x;last=x;if(last-from>ext[1]-ext[0])ext=[from,last]}}
+    if(ext[1]-ext[0]>g*8&&!out.some(s=>Math.abs(s.y0-ys[0])<g*4))out.push({y0:ys[0],y4:ys[4],sp:g,ys,x0:ext[0],x1:ext[1]});
+  }
+  // Music of another size pasted onto the page: trust the general search where it sees a longer staff.
+  for(const f of findStaves({W,H,b})){const i=out.findIndex(s=>f.y0<s.y4+s.sp&&f.y4>s.y0-s.sp);if(i<0){if(f.x1-f.x0>W*.3)out.push(f)}else if(f.x1-f.x0>(out[i].x1-out[i].x0)*1.25&&Math.abs(f.sp/out[i].sp-1)>.2)out[i]=f}
+  return out.sort((p,q)=>p.y0-q.y0);
+}
+
 function findStaves({W,H,b}){
   const minRun=Math.round(W*.018),h=new Float64Array(H);
   for(let y=0;y<H;y++){let run=0;for(let x=0;x<=W;x++){if(x<W&&b[y*W+x])run++;else{if(run>=minRun)h[y]+=run;run=0}}}
@@ -42,7 +98,13 @@ function findStaves({W,H,b}){
     [s.x0,s.x1]=best;return s.x1-s.x0>s.sp*8});
 }
 
-function barlines({W,H,b},s,multi){
+function barlines(m,s,multi,photo){
+  const a=barlinesAt(m,s,multi,photo,.96);if(!photo)return a;
+  // Photos: a second, more forgiving look adds faint bar lines, but not near the clef and time signature.
+  for(const q of barlinesAt(m,s,multi,photo,.88))if(q.a>s.x0+s.sp*9&&!a.some(k=>Math.abs(k.c-q.c)<s.sp*1.5))a.push(q);
+  return a.sort((p,q)=>p.a-q.a);
+}
+function barlinesAt({W,H,b},s,multi,photo,full){
   const {y0,y4,sp,x0,x1,ys}=s,out=[],dark=(x,a,c)=>{let n=0,t=0;for(let y=Math.round(a);y<=Math.round(c);y++){t++;if(y>=0&&y<H&&(b[y*W+x]||b[y*W+x+1]||b[y*W+x-1]))n++}return t?n/t:0};
   // Longest vertical ink run beside a line: a notehead or beam gives over half a space, a staff line or repeat dot less.
   const side=x=>{let n=0,m=0;for(let y=Math.round(y0-sp*.6);y<=y4+sp*.6;y++){n=b[y*W+x]?n+1:0;if(n>m)m=n}return m/sp};
@@ -54,14 +116,15 @@ function barlines({W,H,b},s,multi){
     const p=blob(1),q=blob(2),o=blob(0),z=blob(3);
     return p.n>=sp*.2&&q.n>=sp*.2&&p.n<sp*.75&&q.n<sp*.75&&Math.abs(p.l-q.l)<sp*.25&&Math.abs(p.h-q.h)<sp*.25&&o.n<sp*.15&&z.n<sp*.15};
   const runs=[];
-  for(let x=Math.round(x0+sp*2);x<=Math.min(W-2,x1+3);x++)if(dark(x,y0,y4)>=.96){const r=runs[runs.length-1];if(r&&x-r[1]<=1)r[1]=x;else runs.push([x,x])}
+  for(let x=Math.round(x0+sp*2);x<=Math.min(W-2,x1+3);x++)if(dark(x,y0,y4)>=full){const r=runs[runs.length-1];if(r&&x-r[1]<=1)r[1]=x;else runs.push([x,x])}
   const groups=[];
   for(const r of runs){const g=groups[groups.length-1];if(g&&r[0]-g[1]<sp*.8)g[1]=r[1];else groups.push([...r])}
   for(const [a,c] of groups){
     const w=c-a,m=runs.find(r=>r[0]>=a),x=Math.round((m[0]+m[1])/2);
     if(w>sp*2.2)continue;
-    if(dark(x,y0-sp*.95,y0-sp*.4)>.25)continue;
-    if(!multi&&dark(x,y4+sp*.4,y4+sp*.95)>.25)continue;
+    const past=photo?.62:.25;
+    if(dark(x,y0-sp*.95,y0-sp*.4)>past)continue;
+    if(!multi&&dark(x,y4+sp*.4,y4+sp*.95)>past)continue;
     let ink=0;for(const o of [.2,.28,.36]){const d=Math.max(2,Math.round(sp*o));if(a-d>0)ink=Math.max(ink,side(a-d));if(c+d<W&&c<x1-sp)ink=Math.max(ink,side(c+d))}
     if(ink>(w>sp*.6?1.2:.6))continue;
     if(w<=sp*.6&&[.2,.28].some(o=>{const d=Math.max(2,Math.round(sp*o));return hollow(a-d)>.4||c+d<W&&c<x1-sp&&hollow(c+d)>.4}))continue;
@@ -95,8 +158,8 @@ function repeats(s,bars,br){
   return{bars:keep,marks,br};
 }
 
-function detectRows(m){
-  const {W,H,b}=m,S=findStaves(m),G=[];
+function detectRows(m,known){
+  const {W,H,b}=m,S=known?settle(m,known):findStaves(m),G=[];
   for(const s of S){const g=G[G.length-1],p=g&&g[g.length-1];let join=false;
     if(p&&s.y0-p.y4<p.sp*16)for(let x=Math.round(Math.max(1,p.x0-p.sp*2));x<=p.x0+p.sp&&!join;x++){let n=0,t=0;for(let y=Math.round(p.y4);y<=s.y0;y++){t++;if(b[y*W+x]||b[y*W+x+1]||b[y*W+x-1])n++}join=n/t>.96}
     join?g.push(s):G.push([s])}
@@ -114,7 +177,7 @@ function detectRows(m){
     const L=Math.max(0,x0-sp*(g.length>1?2:.6)),Rt=Math.min(W,x1+sp*.4),T=Math.max(top,a.y0-sp*12),B=Math.min(bot,z.y4+sp*9),ls=g.flatMap(s=>s.ys),prof=[],hi=[],lo=[];
     const ys=[];for(let y=Math.round(T);y<Math.min(H,B);y++)if(!ls.some(l=>Math.abs(l-y)<=sp*.2))ys.push(y);
     for(let x=L;x<Rt;x+=3){let n=0,h=null,l=null;const c=Math.min(W-1,Math.round(x));for(const y of ys)if(b[y*W+c]){n++;if(b[(y+1)*W+c]){h??=y;l=y+1}}prof.push(n);hi.push(h);lo.push(l)}
-    return{prof,hi,lo,sp,y0:a.y0,y1:z.y4,top:Math.max(top,a.y0-sp*12),bottom:Math.min(bot,z.y4+sp*9),left:Math.max(0,x0-sp*(g.length>1?2:.6)),right:Math.min(W,x1+sp*.4),...repeats(a,g.map(s=>barlines(m,s,g.length>1)).reduce((p,q)=>p.filter(x=>q.some(z=>Math.abs(z.c-x.c)<sp*.6))),br[i])}});
+    return{prof,hi,lo,sp,y0:a.y0,y1:z.y4,top:Math.max(top,a.y0-sp*12),bottom:Math.min(bot,z.y4+sp*9),left:Math.max(0,x0-sp*(g.length>1?2:.6)),right:Math.min(W,x1+sp*.4),...repeats(a,g.map(s=>barlines(m,s,g.length>1,!!known)).reduce((p,q)=>p.filter(x=>q.some(z=>Math.abs(z.c-x.c)<sp*.6))),br[i])}});
 }
 
 // Order in which the measures are played. Each measure is a Set of marks.

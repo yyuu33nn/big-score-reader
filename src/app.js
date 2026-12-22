@@ -27,19 +27,46 @@ async function openFiles(files){
       if(!PDF)throw Error('The PDF tool did not load. Connect to the internet and open the app again');
       await worker;const doc=await PDF.getDocument({data:f.buf.slice(0),isEvalSupported:false}).promise;
       for(let n=1;n<=doc.numPages;n++){const p=await doc.getPage(n),v=p.getViewport({scale:1});out.push({pdf:p,k:A/v.width,h:A*v.height/v.width,angle:0})}
-    }else{const u=URL.createObjectURL(new Blob([f.buf],{type:f.type})),i=await loadImg(u);out.push({img:f.type==='image/svg+xml'?i:whiten(i),h:A*i.naturalHeight/i.naturalWidth,angle:0})}
+    }else{const u=URL.createObjectURL(new Blob([f.buf],{type:f.type})),i=await loadImg(u);out.push({img:i,photo:f.type!=='image/svg+xml',h:A*i.naturalHeight/i.naturalWidth,angle:0})}
   }
   return out;
 }
 // Photo or scan: divide by the local paper brightness, so shadows and grey paper become white.
-function whiten(i){
-  const q=Math.min(1,4000/Math.max(i.naturalWidth,i.naturalHeight)),w=Math.round(i.naturalWidth*q),h=Math.round(i.naturalHeight*q),c=document.createElement('canvas');c.width=w;c.height=h;
-  const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(i,0,0,w,h);const m=g.getImageData(0,0,w,h),d=m.data,N=24,B=Math.max(8,Math.ceil(w/N)),M=Math.ceil(h/B),P=new Float32Array((N+1)*(M+1));
+function whiten(c){
+  const w=c.width,h=c.height,g=c.getContext('2d'),m=g.getImageData(0,0,w,h),d=m.data,N=24,B=Math.max(8,Math.ceil(w/N)),M=Math.ceil(h/B),P=new Float32Array((N+1)*(M+1));
   for(let y=0;y<=M;y++)for(let x=0;x<=N;x++){const v=[];for(let b=Math.max(0,(y-.5)*B|0);b<Math.min(h,(y+.5)*B);b+=5)for(let a=Math.max(0,(x-.5)*B|0);a<Math.min(w,(x+.5)*B);a+=5)v.push(d[4*(b*w+a)+1]);v.sort((p,r)=>p-r);P[y*(N+1)+x]=Math.max(60,v[v.length*.7|0]||200)}
   for(let y=0;y<h;y++){const v=y/B,y0=v|0,fy=v-y0;for(let x=0;x<w;x++){const u=x/B,x0=u|0,fx=u-x0,k=y0*(N+1)+x0,k2=Math.min(M,y0+1)*(N+1)+x0,p=(P[k]*(1-fx)+P[k+1]*fx)*(1-fy)+(P[k2]*(1-fx)+P[k2+1]*fx)*fy,o=4*(y*w+x);for(let t=0;t<3;t++)d[o+t]=(d[o+t]*255/p-70)*1.9}}
   g.putImageData(m,0,0);return c;
 }
+// Straighten a curved page: move each column of pixels up or down by the bend traced at the staves above and below it.
+function flatten(c,{step,rows}){
+  const w=c.width,h=c.height,s=w/A,g=c.getContext('2d'),m=g.getImageData(0,0,w,h),a=m.data,n=g.createImageData(w,h),o=n.data,L=rows.length;
+  const dy=new Float32Array(L);
+  for(let x=0;x<w;x++){
+    const u=Math.max(0,x/s/step-.5),k=Math.min(rows[0].d.length-1,u|0),k2=Math.min(rows[0].d.length-1,k+1),f=u-(u|0);
+    for(let j=0;j<L;j++)dy[j]=(rows[j].d[k]*(1-f)+rows[j].d[k2]*f)*s;
+    for(let y=0,j=0;y<h;y++){while(j<L&&rows[j].y*s<y)j++;
+      const p=j?rows[j-1].y*s:0,d=!j?dy[0]:j===L?dy[L-1]:dy[j-1]+(dy[j]-dy[j-1])*(y-p)/(rows[j].y*s-p),v=Math.max(0,Math.min(h-1.001,y+d)),r=v|0,t=v-r,i=4*(r*w+x),i2=i+4*w,q=4*(y*w+x);
+      for(let e=0;e<3;e++)o[q+e]=a[i+e]*(1-t)+a[i2+e]*t;o[q+3]=255}}
+  g.putImageData(n,0,0);return c;
+}
+// A PDF page that is really a photo or a scan.
+async function scanned(p){const o=await p.getOperatorList(),O=PDF.OPS,I=[O.paintImageXObject,O.paintJpegXObject,O.paintImageMaskXObject];return o.fnArray.some((f,i)=>I.includes(f)&&(o.argsArray[i][1]||o.argsArray[i][0]?.width||0)>600)}
+// Whitened, straightened pages. Only the last few are kept, to save memory.
+const flat=new Map;
+function sheet(p){
+  let v=flat.get(p);if(v){flat.delete(p);flat.set(p,v);return v}
+  v=(async()=>{const s=p.pdf?1.4:Math.min(4000/Math.max(A,p.h),Math.max(1,p.img.naturalWidth/A)),c=whiten(await raw(p,0,0,A,p.h,s));return p.flat?.rows?flatten(c,p.flat):c})();
+  flat.set(p,v);v.catch(()=>flat.delete(p));
+  for(const [k,o] of flat){if(flat.size<=3)break;flat.delete(k);o.then(c=>c.width=0,()=>{})}
+  return v;
+}
 async function crop(p,x,y,w,h,s){
+  if(!p.photo)return raw(p,x,y,w,h,s);
+  const q=await sheet(p),k=q.width/A,c=document.createElement('canvas');c.width=Math.max(1,Math.round(w*s));c.height=Math.max(1,Math.round(h*s));
+  const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.imageSmoothingQuality='high';g.drawImage(q,x*k,y*k,w*k,h*k,0,0,c.width,c.height);return c;
+}
+async function raw(p,x,y,w,h,s){
   const c=document.createElement('canvas');c.width=Math.max(1,Math.round(w*s));c.height=Math.max(1,Math.round(h*s));
   const g=c.getContext('2d',{willReadFrequently:false}),a=-p.angle*Math.PI/180,C=Math.cos(a),N=Math.sin(a),mx=A/2,my=p.h/2;
   const m=[s*C,s*N,-s*N,s*C,s*(mx-C*mx+N*my-x),s*(my-N*mx-C*my-y)];
@@ -51,19 +78,20 @@ async function crop(p,x,y,w,h,s){
 async function detect(marksOnly){
   const rows=[];
   for(let i=0;i<pages.length;i++){const p=pages[i];say(`Reading page ${i+1} of ${pages.length}…`,0);await tick();
-    if(!marksOnly)p.angle=0;const read=async()=>{const c=await crop(p,0,0,A,p.h,1),r=binarise(c.getContext('2d').getImageData(0,0,c.width,c.height));c.width=0;return r};
-    let b=await read();const t=marksOnly?0:skew(b);if(t){p.angle=t;b=await read()}
-    for(const r of detectRows(b))rows.push({page:i,...r})}
+    if(!marksOnly){p.angle=0;p.flat=null;flat.delete(p);if(p.pdf)p.photo=await scanned(p.pdf)}const read=async()=>{const c=await crop(p,0,0,A,p.h,1),r=binarise(c.getContext('2d').getImageData(0,0,c.width,c.height));c.width=0;return r};
+    let b=await read();const t=marksOnly?0:skew(b);if(t){p.angle=t;flat.delete(p);b=await read()}
+    const bend=!marksOnly&&p.photo&&curves(b);if(bend){p.flat=bend;flat.delete(p);b=await read();if(refine(bend,b)){flat.delete(p);b=await read()}}
+    for(const r of detectRows(b,bend))rows.push({page:i,...r})}
   endings(rows);piece.v=3;
   // A score saved by an earlier version keeps its hand corrections and only gains what it lacks.
   if(marksOnly){for(const r of piece.rows){const q=rows.find(q=>q.page===r.page&&Math.abs(q.y0-r.y0)<r.sp*1.5);r.marks??=q?.marks||[];if(q&&Math.abs(q.left-r.left)<1){r.hi=q.hi;r.lo=q.lo}}say('');return}
-  piece.rows=rows;piece.angles=pages.map(p=>p.angle);say('');
+  piece.rows=rows;piece.angles=pages.map(p=>p.angle);piece.flats=pages.map(p=>p.photo?p.flat||{}:null);say('');
 }
 async function open(p,again){
   pause();const g=++gen;say('Opening…',0);
   try{const pg=await openFiles(p.files);if(g!==gen)return;
-    piece=p;pages=pg;cache.clear();cur=0;segs=[];lines=[];M=[];V=[];cancelAnimationFrame(anim);
-    if(!p.rows||again)await detect();else{pages.forEach((q,i)=>q.angle=p.angles[i]||0);if(p.v!==3)await detect(true)}
+    piece=p;pages=pg;cache.clear();flat.clear();cur=0;segs=[];lines=[];M=[];V=[];cancelAnimationFrame(anim);
+    if(!p.rows||again)await detect();else{pages.forEach((q,i)=>{q.angle=p.angles[i]||0;q.flat=p.flats?.[i];q.photo||=!!q.flat});if(p.v!==3)await detect(true)}
     const ok=await save();S.last=p.demo?'':p.id;keep();
     $('name').textContent=p.name;$('libBtn').hidden=!!p.demo&&!await store('readonly',s=>s.count()).catch(()=>0);if(g!==gen)return;layout(p.pos);
     if(!p.rows.length){say('No staff lines found. Add the lines here by hand.',5000);showFix()}
@@ -361,5 +389,5 @@ if(HOME){
   let seen=false;try{seen=localStorage.getItem('hint')==='1'}catch{}
   $('hint').hidden=installed||seen;$('hintX').onclick=()=>{$('hint').hidden=true;try{localStorage.setItem('hint','1')}catch{}};
 }
-window.__t={auto,size:setSize,get zooming(){return !!zoom},unit,get V(){return V},get off(){return off},get vy(){return vy},get H(){return H},get W(){return W},lead,get lines(){return lines},unroll,get M(){return M},get piece(){return piece},get segs(){return segs},get cur(){return cur},get cache(){return cache},S};
+window.__t={auto,crop,pages:()=>pages,size:setSize,get zooming(){return !!zoom},unit,get V(){return V},get off(){return off},get vy(){return vy},get H(){return H},get W(){return W},lead,get lines(){return lines},unroll,get M(){return M},get piece(){return piece},get segs(){return segs},get cur(){return cur},get cache(){return cache},S};
 }
