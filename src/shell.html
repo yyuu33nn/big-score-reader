@@ -1,83 +1,92 @@
 <!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <title>大谱阅读器</title>
-<meta name="claude:search" content="A large-print sheet music reader for tablets. It imports a PDF or photos of a score, finds staff lines and barlines, and shows the music greatly enlarged as one long strip or re-wrapped large lines. Repeats are written out in playing order. A Bluetooth foot pedal, keyboard or tap moves by measure, or it scrolls by itself at a set tempo. Also known as a low-vision music stand, score magnifier or hands-free page turner. Interface in Chinese, deep red controls around a white score.">
+<meta name="claude:search" content="A large-print sheet music reader for tablets. It imports a PDF or photos of a score, finds staff lines and barlines, and shows the music greatly enlarged as one long strip or re-wrapped large lines. Repeats are written out in playing order. A Bluetooth foot pedal, keyboard or tap moves by measure, or it scrolls by itself at a set tempo. Also known as a low-vision music stand, score magnifier or hands-free page turner. Interface in Chinese, large plain controls under a full-screen score.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
-:root{color-scheme:light dark;--wood:light-dark(#6d1f16,#34100b);--deep:light-dark(#4d130c,#200906);--on:#fff;--soft:light-dark(#f3d9d2,#e8c4bb);--mark:#0a5cff;--sheet:light-dark(#fff,#1b1412);--ink:light-dark(#1c0d0a,#fbeeea)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+:root{color-scheme:light;--bg:#fff;--fg:#111;--btn:#e6e8ec;--line:#767b84;--pri:#0a5cff;--pon:#fff;--mark:#0a5cff}
+:root[data-paper=cream]{--bg:#fbe9b7;--fg:#1c1200;--btn:#ecd58c;--line:#7d6a2c;--pri:#0a50e0}
+:root[data-paper=black],:root[data-paper=yellow]{color-scheme:dark;--bg:#000;--fg:#fff;--btn:#2c2e33;--line:#8d929b;--pri:#6fb0ff;--pon:#00122e;--mark:#6fb0ff}
+:root[data-paper=yellow]{--fg:#ffe53b;--btn:#302e16}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html,body{height:100%;margin:0}
-body{display:flex;flex-direction:column;background:var(--wood);color:var(--on);font:17px/1.45 -apple-system,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif;overflow:hidden;-webkit-text-size-adjust:100%}
-button,.file{font:inherit;font-weight:600;color:var(--on);background:var(--deep);border:2px solid transparent;border-radius:10px;min-height:48px;padding:6px 16px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;touch-action:manipulation;white-space:nowrap}
-button[aria-pressed=true]{background:#fff;color:#4d130c}
-button:focus-visible,.file:focus-within,input:focus-visible{outline:4px solid #7db0ff;outline-offset:2px}
-.main{background:#fff;color:#4d130c}
-.file{position:relative}.file{overflow:hidden}.file input{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px}
-header{overflow-x:clip;display:flex;gap:10px;align-items:center;padding:10px 16px;flex-wrap:wrap}
-h1{font-size:22px;line-height:1.2;margin:0;flex:1 1 150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#stage{flex:1;position:relative;overflow:hidden;background:#fff;touch-action:none;user-select:none;-webkit-user-select:none;isolation:isolate}
+body{display:flex;flex-direction:column;background:#000;color:var(--fg);font:20px/1.4 -apple-system,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif;overflow:hidden;-webkit-text-size-adjust:100%}
+button,.file{font:inherit;font-weight:600;color:var(--fg);background:var(--btn);border:0;border-radius:14px;min-height:60px;padding:8px 20px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;touch-action:manipulation;white-space:nowrap}
+button[aria-pressed=true]{background:var(--fg);color:var(--bg)}
+button[aria-pressed=true]::before{content:"✓";margin-right:.35em}
+button:focus-visible,#file:focus-visible~#main,input:focus-visible{outline:4px solid var(--pri);outline-offset:2px}
+.main{background:var(--pri);color:var(--pon)}
+#file{position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none}
+#main{flex:1;min-height:0;position:relative;display:flex;flex-direction:column}
+#stage{flex:1;min-height:0;position:relative;overflow:hidden;background:#fff;touch-action:none;user-select:none;-webkit-user-select:none;isolation:isolate}
 #stage canvas{position:absolute;inset:0;width:100%;height:100%;mix-blend-mode:multiply}
 #mark{position:absolute;border:solid var(--mark);border-width:6px 0;background:#0a5cff14;pointer-events:none}
-#stage.dark #mark{border-color:#6fb0ff;background:#6fb0ff22}
-#exit{position:absolute;right:12px;top:12px;opacity:.4;display:none}
-#where{position:absolute;left:14px;bottom:10px;font-weight:600;color:#1c0d0a;background:#ffffffd9;padding:2px 10px;border-radius:8px}
-#msg{position:absolute;left:50%;top:14px;transform:translateX(-50%);background:var(--deep);color:#fff;padding:10px 18px;border-radius:10px;font-weight:600;max-width:90%;text-align:center}
+#stage.dark #mark{background:#6fb0ff22}
+#menu{position:absolute;left:8px;top:8px;width:50px;height:50px;min-height:50px;padding:0;border-radius:50%;border:2px solid var(--fg);background:var(--bg);font-size:36px;line-height:1;z-index:2}
+#msg{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:12px 22px;border-radius:14px;font-weight:600;width:max-content;max-width:92%;text-align:center;pointer-events:none}
 #msg:empty,#count:empty{display:none}
-#count{position:absolute;right:4%;bottom:4%;min-width:1.5em;text-align:center;font-size:110px;line-height:1.25;font-weight:700;color:#fff;background:#0a5cff;border-radius:18px;pointer-events:none}
-#panel{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:12px 26px;padding:12px 16px calc(14px + env(safe-area-inset-bottom,0px))}
-.g{display:flex;gap:8px;align-items:center;align-content:start;flex-wrap:wrap}
-.g>b{flex:0 0 100%;font-size:15px;color:var(--soft);font-weight:600}
-.g button{padding:4px 13px}
-input[type=range]{flex:1;height:44px;accent-color:#fff}
-#bpm{flex:1 1 150px}
-output{min-width:4.2em;text-align:end;font-weight:700}
-body.play header,body.play #panel,body.play #where{display:none}
-body.play #exit{display:inline-flex}
-.sheet{position:fixed;inset:0;background:var(--sheet);color:var(--ink);overflow:auto;z-index:5;padding:16px;display:none}
+#count{position:absolute;right:4%;bottom:4%;min-width:1.5em;text-align:center;font-size:130px;line-height:1.25;font-weight:700;color:var(--pon);background:var(--pri);border-radius:24px;pointer-events:none}
+h1{font-size:20px;line-height:1.3;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#where{min-height:1.4em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.zoom{display:flex;align-items:center;gap:4px}.zoom button{width:60px;padding:0;font-size:30px}
+output{min-width:4em;text-align:center;font-weight:600;font-variant-numeric:tabular-nums}
+#playBtn{padding:8px 26px;font-size:22px}
+#panel{background:var(--bg);overflow:auto;overscroll-behavior:contain;padding:0 20px calc(20px + env(safe-area-inset-bottom,0px));border-top:2px solid var(--line);max-height:52%}
+#panel header{position:sticky;top:0;background:var(--bg);display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 0;margin:0 0 6px;border-bottom:2px solid var(--line);z-index:1}
+h2{font-size:28px;line-height:1.2;margin:0}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;align-items:center;margin:0 0 22px}
+.g>b,.g>p,.g>#pedal,.g>.wide{grid-column:1/-1}.g>p{margin:0}
+.g button{padding:6px 10px}
+.g .zoom{justify-content:space-between}
+.g[data-k=paper] button{border:3px solid var(--line)}
+.g[data-k=paper] [data-v=white]{background:#fff;color:#111}.g[data-k=paper] [data-v=cream]{background:#fbe9b7;color:#1c1200}.g[data-k=paper] [data-v=black]{background:#000;color:#fff}.g[data-k=paper] [data-v=yellow]{background:#000;color:#ffe53b}
+.g[data-k=paper] [aria-pressed=true]{border-color:var(--pri)}
+input[type=range]{width:100%;height:48px;margin:0;accent-color:var(--pri)}
+@media(min-width:1000px){#panel{position:absolute;right:0;top:0;bottom:0;width:430px;max-height:none;border-top:0;border-left:2px solid var(--line)}}
+body.play #panel{display:none}
+body:not(.play) #menu{display:none}
+.sheet{position:fixed;inset:0;background:var(--bg);color:var(--fg);overflow:auto;z-index:5;padding:16px;display:none}
 .sheet.on{display:block}
 .sheet>div{max-width:1000px;margin:auto}
-.sheet h2{font-size:28px;line-height:1.15;margin:8px 0}
-.sheet p{max-width:60ch;margin:6px 0 14px}
-.bar{position:sticky;top:-16px;background:var(--sheet);padding:10px 0;display:flex;gap:10px;flex-wrap:wrap;z-index:3}
+.sheet h2{margin:8px 0}
+.sheet p{max-width:46ch;margin:6px 0 14px}
+.bar{position:sticky;top:-16px;background:var(--bg);padding:10px 0;display:flex;gap:10px;flex-wrap:wrap;z-index:3}
 .pg{position:relative;margin:0 0 24px;background:#fff;touch-action:pan-y}
 .pg canvas{display:block;width:100%;height:auto;outline:1px solid #8886}
 .row{position:absolute;box-shadow:inset 0 0 0 3px var(--mark);background:#0a5cff0d}
 .row i{position:absolute;top:0;bottom:0;width:4px;margin-left:-2px;background:#d6006caa;pointer-events:none}
 .row em{position:absolute;bottom:4px;margin-left:4px;padding:1px 7px;border-radius:6px;background:#0a5cff;color:#fff;font-style:normal;font-weight:600;font-size:14px;line-height:1.4;pointer-events:none}
-#tools{display:flex;gap:6px;flex-wrap:wrap;flex:0 0 100%}#tools button{min-height:44px;padding:4px 12px}.bar button[aria-pressed=true]{background:#0a5cff;color:#fff}
+#tools{display:flex;gap:6px;flex-wrap:wrap;flex:0 0 100%}#tools button{min-height:52px;padding:4px 14px}
 .row u{position:absolute;left:0;right:0;height:26px;cursor:ns-resize;touch-action:none}
 .row u::after{content:"";position:absolute;left:calc(50% - 30px);width:60px;height:10px;top:8px;border-radius:5px;background:var(--mark)}
 .row u.t{top:-14px}.row u.b{bottom:-14px}
-.row button{position:absolute;right:0;top:0;min-height:44px;padding:0 12px;border-radius:0 0 0 10px;background:#b00020}
+.row button{position:absolute;right:0;top:0;min-height:44px;padding:0 12px;border-radius:0 0 0 10px;background:#b00020;color:#fff;font-size:17px}
 .item{display:flex;gap:10px;align-items:center;border-top:1px solid #8885;padding:10px 0}
-.item span{flex:1;overflow-wrap:anywhere;font-weight:600;font-size:19px}
-@media(max-width:700px){#panel{max-height:46vh;overflow:auto}}
+.item span{flex:1;overflow-wrap:anywhere;font-weight:600;font-size:22px}
 </style></head>
-<body>
-<header>
-<h1 id="name">大谱阅读器</h1>
-<label class="file main">导入乐谱<input id="file" type="file" accept="application/pdf,image/*" multiple></label>
-<button id="libBtn">我的谱</button>
-<button id="fixBtn">检查分行</button>
-<button id="playBtn">开始拉琴</button>
-</header>
-<div id="stage"><canvas id="cv" role="img" aria-label="放大的乐谱"></canvas><div id="mark"></div><div id="where"></div><div id="msg" role="status"></div><div id="count" aria-live="assertive"></div><button id="exit">退出</button></div>
-<div id="panel">
-<div class="g"><b>音符大小（和一般印刷谱比，约）</b><button id="minus" aria-label="缩小">－</button><input id="size" type="range" min="1" max="7" step="0.1" aria-label="音符大小"><button id="plus" aria-label="放大">＋</button><output id="sizeOut"></output></div>
-<div class="g" data-k="view"><b>排法</b><button data-v="strip">一长行</button><button data-v="wrap">换行大谱</button></div>
-<div class="g" id="stepG" data-k="step"><b>每踩一下，前进</b></div>
-<div class="g" data-k="auto"><b>自动前进</b><button data-v="off">关</button><button data-v="smooth">慢慢滑动</button><button data-v="jump">一格一格</button></div>
-<div class="g" id="tempo" hidden><b>速度（踩前进：开始或暂停；踩后退：退一小节）</b><input id="bpm" type="range" min="20" max="180" step="1" aria-label="每分钟几拍"><output id="bpmOut"></output><button id="beatM" aria-label="每小节少一拍">－</button><output id="beatOut"></output><button id="beatP" aria-label="每小节多一拍">＋</button><button id="run">开始</button></div>
-<div class="g" data-k="rep"><b>反复（蓝色粗线是跳回的地方）</b><button data-v="on">照谱反复</button><button data-v="off">不反复</button></div>
+<body class="play">
+<input id="file" type="file" accept="application/pdf,image/*" multiple aria-label="导入乐谱">
+<div id="main">
+<div id="stage"><canvas id="cv" role="img" aria-label="放大的乐谱"></canvas><div id="mark"></div><div id="msg" role="status"></div><div id="count" aria-live="assertive"></div><button id="menu" aria-label="菜单" aria-controls="panel"><span aria-hidden="true">☰</span></button></div>
+<div id="panel" role="region" aria-label="菜单">
+<header><div id="title"><h1 id="name">大谱阅读器</h1><div id="where"></div></div><button id="playBtn" class="main">开始拉琴</button></header>
+<div class="g"><b>谱</b><label class="file" id="impBtn" for="file">导入乐谱</label><button id="libBtn">我的谱</button></div>
+<div class="g"><b>音符大小</b><div class="zoom wide"><button id="minus" aria-label="音符缩小">－</button><output id="sizeOut"></output><button id="plus" aria-label="音符放大">＋</button></div><button id="fitBtn" class="wide">刚好占满屏幕</button></div>
 <div class="g" data-k="paper"><b>颜色</b><button data-v="white">白底黑字</button><button data-v="cream">米黄底</button><button data-v="black">黑底白字</button><button data-v="yellow">黑底黄字</button></div>
-<div class="g" data-k="thick"><b>线条粗细</b><button data-v="0">原样</button><button data-v="1">粗一点</button><button data-v="2">更粗</button></div>
-<div class="g"><b>脚踏板</b><span id="pedal">踩一下试试，这里会显示有没有收到。</span><button id="asF" hidden>用它前进</button><button id="asB" hidden>用它后退</button></div>
-<div class="g" data-k="ud"><b>踏板的上下键</b><button data-v="step">前进后退</button><button data-v="pan">上下移动画面</button></div>
+<div class="g" data-k="view"><b>排法</b><button data-v="strip">一长行</button><button data-v="wrap">换行大谱</button></div>
+<div class="g" data-k="auto" style="grid-template-columns:1fr"><b>怎么前进</b><button data-v="off">踩一下，走一步</button><button data-v="smooth">自动：慢慢滑动</button><button data-v="jump">自动：一格一格</button></div>
+<div class="g" id="stepG" data-k="step"><b>每踩一下，走</b></div>
+<div class="g" id="tempo" hidden><b id="bpmOut"></b><input class="wide" id="bpm" type="range" min="20" max="180" step="1" aria-label="每分钟几拍"><div class="zoom wide"><button id="beatM" aria-label="每小节少一拍">－</button><output id="beatOut"></output><button id="beatP" aria-label="每小节多一拍">＋</button></div><button id="run" class="wide">开始</button><p>踩前进：开始或暂停。踩后退：退一小节。</p></div>
+<div class="g" data-k="rep"><b>反复</b><button data-v="on">照谱反复</button><button data-v="off">不反复</button></div>
+<div class="g" data-k="thick"><b>线条</b><button data-v="0">原样</button><button data-v="1">粗一点</button><button data-v="2">更粗</button></div>
+<div class="g"><b>试踏板</b><span id="pedal">踩一下，这里会显示有没有收到。</span><button id="asF" hidden>用它前进</button><button id="asB" hidden>用它后退</button></div>
+<div class="g" data-k="ud"><b>踏板的上下键</b><button data-v="step">前进后退</button><button data-v="pan">上下看</button></div>
+<div class="g"><b>小节或反复认错了？</b><button id="fixBtn" class="wide">检查小节</button></div>
 </div>
-<section class="sheet" id="fix" aria-label="检查分行"><div><h2>检查分行</h2><p>每个蓝框是一行谱，拖蓝色把手可以改上下边。红线是小节线：在框里点一下可以加一条，点在红线上可以去掉。漏掉的行，先按“加一行”，再点那行五线谱的中间。反复：先选下面的记号，再点那个小节；再点一次就去掉。</p><div class="bar"><button id="fixDone">完成</button><button id="addRow" aria-pressed="false">加一行</button><button id="redo">重新识别</button><div id="tools" role="group" aria-label="点小节时加什么"></div></div><div id="pages"></div></div></section>
-<section class="sheet" id="lib" aria-label="我的谱"><div><h2>我的谱</h2><p>谱只存在这台 iPad 的浏览器里，不会上传。清除浏览器数据会一起删掉，请保留原来的文件。</p><div class="bar"><button id="libDone">关闭</button></div><div id="list"></div></div></section>
+</div>
+<section class="sheet" id="fix" aria-label="检查小节"><div><h2>检查小节</h2><p>每个蓝框是一行谱，拖蓝色把手可以改上下边。红线是小节线：在框里点一下可以加一条，点在红线上可以去掉。漏掉的行，先按“加一行”，再点那行五线谱的中间。反复：先选下面的记号，再点那个小节；再点一次就去掉。</p><div class="bar"><button id="fixDone">完成</button><button id="addRow" aria-pressed="false">加一行</button><button id="redo">重新识别</button><div id="tools" role="group" aria-label="点小节时加什么"></div></div><div id="pages"></div></div></section>
+<section class="sheet" id="lib" aria-label="我的谱"><div><h2>我的谱</h2><p>谱只存在这台 iPad 的浏览器里，不会上传。清除浏览器数据会一起删掉，请保留原来的文件。</p><div class="bar"><button id="libDone">关闭</button><label class="file main" for="file">导入乐谱</label></div><div id="list"></div></div></section>
 <script type="text/plain" id="demo">@@SVG@@</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script>
