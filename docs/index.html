@@ -83,9 +83,9 @@ body{padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) 0 env(s
 <div id="panel" role="region" aria-label="Menu">
 <header><div id="title"><h1 id="name">Big Score</h1><div id="where"></div></div><button id="playBtn" class="main">Start playing</button></header>
 <div class="g"><b>Music</b><label class="file" id="impBtn" for="file">Import music</label><button id="libBtn">My music</button></div>
-<div class="g"><b>Note size</b><div class="zoom wide"><button id="minus" aria-label="Smaller notes">－</button><output id="sizeOut"></output><button id="plus" aria-label="Larger notes">＋</button></div><input class="wide" id="zoom" type="range" min="0" max="1.9459" step="any" aria-label="Note size"><button id="fitBtn" class="wide">Fit to screen</button></div>
+<div class="g" data-k="view"><b>Layout</b><button data-v="two">2 bars per row</button><button data-v="strip">One long line</button><button data-v="wrap">Wrapped lines</button><p id="sizeNote">Two bars fill each row, so the note size sets itself. To choose the size yourself, use one of the other layouts.</p></div>
+<div class="g" id="sizeG"><b>Note size</b><div class="zoom wide"><button id="minus" aria-label="Smaller notes">－</button><output id="sizeOut"></output><button id="plus" aria-label="Larger notes">＋</button></div><input class="wide" id="zoom" type="range" min="0" max="1.9459" step="any" aria-label="Note size"><button id="fitBtn" class="wide">Fit to screen</button></div>
 <div class="g" data-k="paper"><b>Colours</b><button data-v="white">Black on white</button><button data-v="cream">Black on cream</button><button data-v="black">White on black</button><button data-v="yellow">Yellow on black</button></div>
-<div class="g" data-k="view"><b>Layout</b><button data-v="strip">One long line</button><button data-v="wrap">Wrapped lines</button></div>
 <div class="g" data-k="auto" style="grid-template-columns:1fr"><b>How the music moves</b><button data-v="off">One pedal press, one step</button><button data-v="smooth">Auto: slide smoothly</button><button data-v="jump">Auto: jump bar by bar</button></div>
 <div class="g" id="stepG" data-k="step"><b>Each press moves</b></div>
 <div class="g" id="tempo" hidden><b id="bpmOut"></b><input class="wide" id="bpm" type="range" min="20" max="180" step="1" aria-label="Beats per minute"><div class="zoom wide"><button id="beatM" aria-label="One beat fewer per bar">－</button><output id="beatOut"></output><button id="beatP" aria-label="One beat more per bar">＋</button></div><button id="run" class="wide">Start</button><p>Forward pedal: start or pause. Back pedal: go back one bar.</p></div>
@@ -321,11 +321,14 @@ const HOME=window.HOME,installed=!!HOME&&(navigator.standalone===true||matchMedi
 if(PDF)PDF.GlobalWorkerOptions.workerSrc=WORKER;
 const worker=PDF&&HOME?fetch(WORKER,{integrity:HOME.sri}).then(r=>r.ok?r.text():Promise.reject()).then(t=>{PDF.GlobalWorkerOptions.workerSrc=URL.createObjectURL(new Blob([t],{type:'text/javascript'}))}).catch(()=>{}):null;
 const PX=132/25.4*1.75; // css px of one staff space on normal printed music, at the iPad's 132 px per inch
-const S={size:2.5,view:'strip',step:'bar1',wstep:'line',paper:'white',thick:'0',rep:'on',auto:'off',ud:'step',y:.5,fwd:[],back:[],last:''};
+const S={size:2.5,view:'two',step:'bar1',wstep:'line',paper:'white',thick:'0',rep:'on',auto:'off',ud:'step',y:.5,fwd:[],back:[],last:''};
 try{Object.assign(S,JSON.parse(localStorage.getItem('bigscore')||'{}'))}catch{}
 if(S.fit===undefined)S.fit=S.size===2.5;
+// Two bars per row became the standard layout. A device that saved an older choice changes over once.
+if(!S.two){S.view='two';S.two=1}
+const flow=()=>S.view!=='strip';
 const keep=()=>{try{localStorage.setItem('bigscore',JSON.stringify(S))}catch{}};
-let split=false,piece=null,pages=[],M=[],V=[],up=0,dn=0,vy=0,room=7,segs=[],lines=[],cur=0,off=0,anim=0,cache=new Map(),busy=false,W=0,H=0,D=1,gen=0,msgT=0;
+let split=false,piece=null,pages=[],M=[],V=[],up=0,dn=0,vy=0,room=7,segs=[],lines=[],big=[],cur=0,off=0,anim=0,cache=new Map(),busy=false,W=0,H=0,D=1,gen=0,msgT=0;
 const say=(t,ms=2600)=>{$('msg').textContent=t;clearTimeout(msgT);if(ms)msgT=setTimeout(()=>$('msg').textContent='',ms)};
 const plural=(n,w)=>`${n} ${w}${n===1?'':'s'}`;
 const tick=()=>new Promise(r=>setTimeout(r));
@@ -414,6 +417,8 @@ async function open(p,again){
   }catch(e){say(e.name==='PasswordException'?'This PDF has a password, so it can’t be opened.':'Can’t open this file: '+(e.message||e),6000)}
 }
 
+// A bar line this close to the end of a line starts no new bar: what follows is the page edge or the next line's time signature.
+const tail=r=>r.right-r.sp*4.2;
 const unit=()=>S.size*PX,count=t=>M.filter(m=>m.marks.has(t)).length,NEAR=(s,at)=>s.r===at.row&&s.x0<=at.x+1&&s.x1>at.x+1;
 function quiet(r,x,span,most){
   if(!r.prof)return x;let best=x,bs=1e9;
@@ -435,26 +440,37 @@ function layout(pos){
   const at=pos||zoom||(segs[cur]&&{row:segs[cur].r,x:segs[cur].x0,v:segs[cur].v});
   W=stage.clientWidth;H=stage.clientHeight;D=Math.min(2,devicePixelRatio||1);if(cv.width!==Math.round(W*D)||cv.height!==Math.round(H*D)){cv.width=Math.round(W*D);cv.height=Math.round(H*D)}
   segs=[];lines=[];M=[];if(!piece?.rows||!W)return;
-  if(S.fit)S.size=fitSize();
-  const wrap=S.view==='wrap',max=wrap?W-32:S.step==='half'?W*.45:W-lead()-W*.03;split=false;
-  piece.rows.forEach((r,i)=>{const f=unit()/r.sp,e=[r.left,...r.bars.filter(b=>b>r.left+r.sp*2&&b<r.right-r.sp*1.6).map(b=>b+r.sp*.12),r.right];
+  const two=S.view==='two';if(S.fit&&!two)S.size=fitSize();
+  const U=two?PX:unit(),max=flow()?W-32:S.step==='half'?W*.45:W-lead()-W*.03;split=false;
+  piece.rows.forEach((r,i)=>{const f=U/r.sp;big[i]=f;const e=[r.left,...r.bars.filter(b=>b>r.left+r.sp*2&&b<tail(r)).map(b=>b+r.sp*.12),r.right];
     for(let j=1;j<e.length;j++){const mk={marks:new Set((r.marks||[]).filter(k=>k.x>=e[j-1]&&k.x<e[j]).map(k=>k.t)),segs:[]};M.push(mk);const long=(e[j]-e[j-1])*f,n=long<=max?1:Math.ceil(long/(max*.8)),_=n>1&&(split=true),w=(e[j]-e[j-1])/n;
       let a=e[j-1];for(let k=0;k<n;k++){const z=k===n-1?e[j]:quiet(r,e[j-1]+(k+1)*w,w*.3,a+(max/f)),s={r:i,f,x0:a,x1:z,w:(z-a)*f,bar:k===0,...reach(r,a,z,f)};a=z;mk.segs.push(s)}}});
-  const seen=[],gap=unit()*1.6;let X=0,was=-1;V=[];
+  const seen=[],gap=U*1.6;let X=0,was=-1;V=[];
   for(const m of S.rep==='off'?M.map((_,i)=>i):unroll(M.map(m=>m.marks))){
     const v=seen[m]=(seen[m]||0)+1;M[m].segs.forEach((t,k)=>{const jump=k===0&&was>=0&&m!==was+1;if(jump)X+=gap;if(!k)V.push({from:segs.length,X});segs.push({...t,X,m,v,jump,vi:V.length-1});X+=t.w});was=m}
   V.push({from:segs.length,X});up=Math.max(0,...segs.map(s=>s.a));dn=Math.max(0,...segs.map(s=>s.b));
-  let L=null;segs.forEach((s,i)=>{const g=s.jump?gap:0;if(!L||L.w+g+s.w>W-32)lines.push(L={from:i,to:i,w:0,up:0,dn:0});s.lx=L.w+g;s.line=lines.length-1;L.w+=g+s.w;L.to=i;L.up=Math.max(L.up,s.a);L.dn=Math.max(L.dn,s.b)});
+  // A bar too long for one row is cut into parts, and each part gets its own row.
+  const part=s=>M[s.m].segs.length>1;let L=null;segs.forEach((s,i)=>{const g=s.jump?gap:0;if(!L||L.w+g+s.w>W-32||two&&(L.n===2||part(s)||part(segs[i-1])))lines.push(L={from:i,to:i,w:0,up:0,dn:0,n:0,u:U});
+    s.lx=L.w+g;s.line=lines.length-1;L.w+=g+s.w;L.to=i;L.n++;L.up=Math.max(L.up,s.a);L.dn=Math.max(L.dn,s.b)});
+  if(two)fill();
   cur=0;if(at)cur=Math.max(0,segs.findIndex(s=>NEAR(s,at)&&s.v===at.v),segs.findIndex(s=>NEAR(s,at))*(segs.some(s=>NEAR(s,at)&&s.v===at.v)?0:1));
   if(zoom){const s=segs[cur];off=s.X+(zoom.x-s.x0)*s.f-lead();vy+=(rest()-vy)*.25;sizeUi();draw();return}
   off=target();vy=rest();if(auto.on)auto.b=segs[cur]?.vi||0;ui();draw();
+}
+// Two bars per row: widen each row to the screen. A row of rests stops near the usual size, a bar on its own stops at it,
+// and two rows always fit the height.
+function fill(){
+  const wide=l=>(W-32)/l.w,usual=median(lines.filter(l=>l.n===2).map(wide))||2;big=[];
+  for(const l of lines){const z=Math.max(1,Math.min(wide(l),usual*(l.n===2?1.35:1),(H*.48-10)/(l.up+l.dn+PX)));l.w*=z;l.up*=z;l.dn*=z;l.u*=z;
+    for(let i=l.from;i<=l.to;i++){const s=segs[i];s.lx*=z;s.w*=z;s.f*=z;s.a*=z;s.b*=z;big[s.r]=Math.max(big[s.r]||0,s.f)}}
 }
 const smooth=()=>S.auto==='smooth'&&S.view==='strip'&&!matchMedia('(prefers-reduced-motion:reduce)').matches;
 const lead=()=>smooth()?W*.2:Math.min(70,W*.07);
 // Where the top staff line sits. The staff stays put unless the current notes would leave the screen.
 function rest(){
   const s=segs[cur];if(!s)return 0;
-  if(S.view==='wrap'){const l=lines[s.line];return l.up+l.dn+20<=H?10+l.up:s.a+s.b+12>H?(H-s.a-s.b)/2+s.a:Math.min(10+l.up,Math.max(H-6-s.b,6+s.a))}
+  // The top row moves down when its first notes would sit under the menu button.
+  if(flow()){const l=lines[s.line],g=segs[l.from],y=Math.max(10+l.up,62+reach(piece.rows[g.r],g.x0,Math.min(g.x1,g.x0+50/g.f),g.f).a);return y+l.dn+10<=H?y:l.up+l.dn+20<=H?10+l.up:s.a+s.b+12>H?(H-s.a-s.b)/2+s.a:Math.min(10+l.up,Math.max(H-6-s.b,6+s.a))}
   const mid=(piece.rows[s.r].y1-piece.rows[s.r].y0)*s.f;if(up+dn+12<=H)return 6+up+(H-up-dn-12)*S.y;
   let a=s.a,b=s.b;const n=segs[cur+1];if(n&&Math.max(a,n.a)+Math.max(b,n.b)+12<=H){a=Math.max(a,n.a);b=Math.max(b,n.b)}
   const y=(H-mid)/2;return a+b+12>H?(H-a-b)/2+a:Math.min(H-6-b,Math.max(6+a,y));
@@ -465,7 +481,7 @@ const key=i=>i+'|'+S.thick+'|'+D;
 async function need(list){
   if(busy)return;busy=true;const g=gen;
   try{for(const i of list){const k=key(i),r=piece.rows[i],old=cache.get(k);if(!r||(old&&zoom))continue;
-    const f=unit()/r.sp,w=r.right-r.left,h=r.bottom-r.top,s=Math.min(f*D,Math.sqrt(11e6/(w*h)));if(old&&Math.abs(old.s/s-1)<.002)continue;
+    const f=big[i],w=r.right-r.left,h=r.bottom-r.top,s=Math.min(f*D,Math.sqrt(11e6/(w*h)));if(old&&Math.abs(old.s/s-1)<.002)continue;
     let c=await crop(pages[r.page],r.left,r.top,w,h,s);
     const t=+S.thick*.07*r.sp*s;
     if(t){const o=document.createElement('canvas');o.width=c.width;o.height=c.height;const q=o.getContext('2d');q.drawImage(c,0,0);q.globalCompositeOperation='darken';for(const [a,b] of [[1,0],[-1,0],[0,1],[0,-1],[.7,.7],[-.7,.7],[.7,-.7],[-.7,-.7]])q.drawImage(c,a*t,b*t);c.width=0;c=o}
@@ -481,7 +497,7 @@ function blit(i,x0,x1,px,py,f,u=1e9,d=1e9){
 }
 function draw(){
   cx.setTransform(D,0,0,D,0,0);cx.fillStyle='#fff';cx.fillRect(0,0,W,H);
-  const s=segs[cur],m=$('mark');m.hidden=!s||S.view==='wrap';$('where').textContent='';if(!s)return;
+  const s=segs[cur],m=$('mark');m.hidden=!s||flow();$('where').textContent='';if(!s)return;
   const want=new Set;let end=cur;
   if(S.view==='strip'){
     const U=unit(),y=vy;
@@ -489,7 +505,7 @@ function draw(){
     const a=Math.max(0,y-up-6),z=Math.min(H,Math.max(y+dn+6,a+20));
     m.style.cssText=`left:${s.X-off}px;width:${s.w}px;top:${a}px;height:${z-a}px`;
   }else{
-    let y=vy;for(let l=s.line;l<lines.length&&y-lines[l].up<H;l++){const n=lines[l];if(l>s.line)y+=n.up;for(let j=n.from;j<=n.to;j++){const q=segs[j];want.add(q.r);end=j;if(q.jump)turn(16+q.lx-unit()*.8,y,unit());blit(q.r,q.x0,q.x1,16+q.lx,y,q.f,n.up,n.dn)}y+=n.dn+unit()}
+    let y=vy;for(let l=s.line;l<lines.length&&y-lines[l].up<H;l++){const n=lines[l];if(l>s.line)y+=n.up;for(let j=n.from;j<=n.to;j++){const q=segs[j];want.add(q.r);end=j;if(q.jump)turn(16+q.lx-n.u*.8,y,n.u);blit(q.r,q.x0,q.x1,16+q.lx,y,q.f,n.up,n.dn)}y+=n.dn+n.u}
     if(auto.on||auto.count){m.hidden=false;const l=lines[s.line];m.style.cssText=`left:${16+s.lx}px;width:${s.w}px;top:${Math.max(0,vy-l.up-4)}px;height:${l.up+l.dn+8}px`}
   }
   const part=M[s.m].segs,pn=part.findIndex(q=>q.x0===s.x0)+1;$('where').textContent=`Bar ${s.m+1} of ${M.length}${part.length>1?`, part ${pn}`:''}${s.v>1?`, time ${s.v}`:''}`;
@@ -497,11 +513,11 @@ function draw(){
   need([...want]);
 }
 const turn=(x,y,U)=>{cx.fillStyle='#0a5cff';cx.fillRect(x-U*.25,y-U*1.5,U*.5,U*7)};
-const full=()=>{let y=10,l=segs[cur].line,n=0;for(;l<lines.length;l++){y+=lines[l].up+lines[l].dn;if(y>H)break;y+=unit();n++}return Math.max(1,n)};
+const full=()=>{let l=segs[cur].line,y=rest()-lines[l].up,n=0;for(;l<lines.length;l++){y+=lines[l].up+lines[l].dn;if(y>H)break;y+=lines[l].u;n++}return Math.max(1,n)};
 function go(d){
   const s=segs[cur];if(!s)return;let n=cur;if(!lock||lock.released)wake();
   if(S.auto!=='off'){if(d>0)return auto.on||auto.count?pause():start();const b=Math.max(0,s.vi-1);if(auto.on){auto.b=b;auto.t=performance.now()}else pause();move(V[b].from,auto.on);return}
-  if(S.view==='wrap'){const j=S.wstep==='page'?Math.max(1,full()-1):1,l=Math.max(0,Math.min(lines.length-1,s.line+d*j));n=lines[l].from}
+  if(flow()){const j=S.wstep==='page'?Math.max(1,full()-1):1,l=Math.max(0,Math.min(lines.length-1,s.line+d*j));n=lines[l].from}
   else if(S.step==='half'){n+=d;while(segs[n+d]&&Math.abs(segs[n+d].X-s.X)<=W*.5)n+=d}
   else{let k=S.step==='bar2'?2:1;while(k&&segs[n+d]){n+=d;if(segs[n].bar||S.step==='bar1')k--}}
   n=Math.max(0,Math.min(segs.length-1,n));
@@ -535,24 +551,25 @@ function move(n,keep){
   glide();
 }
 function glide(){
-  cancelAnimationFrame(anim);const a=off,b=target(),c=vy,e=rest(),t0=performance.now(),T=S.view==='wrap'||matchMedia('(prefers-reduced-motion:reduce)').matches?0:220;
+  cancelAnimationFrame(anim);const a=off,b=target(),c=vy,e=rest(),t0=performance.now(),T=flow()||matchMedia('(prefers-reduced-motion:reduce)').matches?0:220;
   const f=t=>{const q=T?Math.min(1,Math.max(0,(t-t0)/T)):1;const k=1-(1-q)**3;off=a+(b-a)*k;vy=c+(e-c)*k;draw();if(q<1)anim=requestAnimationFrame(f)};f(performance.now());
 }
 
 // Look up or down by hand. The next step brings the staff back.
-const tall=()=>S.view==='wrap'?lines[segs[cur].line].up+lines[segs[cur].line].dn+20>H:up+dn+12>H;
+const tall=()=>flow()?lines[segs[cur].line].up+lines[segs[cur].line].dn+20>H:up+dn+12>H;
 const peek=y=>{if(!segs[cur])return;cancelAnimationFrame(anim);off=target();if(S.view==='strip'&&!tall()){S.y=Math.max(0,Math.min(1,(y-6-up)/Math.max(1,H-up-dn-12)));keep();vy=rest();draw();return}
-  const u=S.view==='wrap'?lines[segs[cur].line].up:up,d=S.view==='wrap'?lines[segs[cur].line].dn:dn;vy=Math.max(Math.min(H-6-d,rest()),Math.min(Math.max(6+u,rest()),y));draw()};
+  const u=flow()?lines[segs[cur].line].up:up,d=flow()?lines[segs[cur].line].dn:dn;vy=Math.max(Math.min(H-6-d,rest()),Math.min(Math.max(6+u,rest()),y));draw()};
 function autoUi(){
   const on=S.auto!=='off',live=auto.on||auto.count>0;$('tempo').hidden=!on;$('stepG').hidden=on;$('run').textContent=live?'Pause':'Start';
   $('bpm').value=piece?.bpm||60;$('bpmOut').textContent=`Speed: ${piece?.bpm||60} beats a minute`;$('beatOut').textContent=`${plural(piece?.beats||4,'beat')} a bar`;
 }
-const STEPS={strip:[['bar1','1 bar'],['bar2','2 bars'],['half','Half a screen']],wrap:[['line','1 line'],['page','1 screen']]};
+const STEPS={strip:[['bar1','1 bar'],['bar2','2 bars'],['half','Half a screen']],wrap:[['line','1 line'],['page','1 screen']],two:[['line','1 row'],['page','1 screen']]};
 const sizeUi=()=>{$('sizeOut').textContent=S.size.toFixed(1)+'×';if(!slide)$('zoom').value=Math.log(S.size);$('zoom').setAttribute('aria-valuetext',S.size.toFixed(1)+' times printed size')};
 function ui(){
   autoUi();
   sizeUi();
-  const k=S.view==='wrap'?'wstep':'step',g=$('stepG');g.dataset.k=k;g.querySelectorAll('button,p').forEach(b=>b.remove());
+  $('sizeG').hidden=S.view==='two';$('sizeNote').hidden=S.view!=='two';
+  const k=flow()?'wstep':'step',g=$('stepG');g.dataset.k=k;g.querySelectorAll('button,p').forEach(b=>b.remove());
   for(const [v,t] of STEPS[S.view]){const b=document.createElement('button');b.dataset.v=v;b.textContent=t;g.append(b)}
   if(split&&S.view==='strip'&&S.step!=='half'){const p=document.createElement('p');p.textContent='Some bars are wider than the screen, so they take more than one press.';g.append(p)}
   document.documentElement.dataset.paper=S.paper;$('fitBtn').setAttribute('aria-pressed',String(!!S.fit));$('impBtn').classList.toggle('main',!!piece?.demo);
@@ -569,7 +586,7 @@ const beats=d=>{if(!piece)return;pause();piece.beats=Math.max(1,Math.min(12,(pie
 let zoom=null,sizing=0,goal=0;
 const clampSize=v=>Math.max(1,Math.min(7,v));
 function zoomTo(v){
-  if(!segs[cur])return;
+  if(!segs[cur])return;if(S.view==='two')return say('Two bars fill each row. For another note size, choose a different layout in the menu.',4000);
   if(!zoom){const s=segs[cur];cancelAnimationFrame(anim);zoom={row:s.r,x:s.x0,v:s.v,from:S.size,raf:0}}
   S.fit=false;S.size=clampSize(v);if(!zoom.raf)zoom.raf=requestAnimationFrame(()=>{zoom.raf=0;zoomFrame()});
 }
@@ -614,7 +631,7 @@ addEventListener('keydown',e=>{
   if(e.key==='Tab'){if(playing){e.preventDefault();if(!e.repeat)go(e.shiftKey?-1:1)}return}
   if((e.key===' '||e.key==='Enter')&&e.target.closest?.('button:focus-visible,label')&&!document.body.classList.contains('play'))return;
   const d=S.fwd.includes(e.key)?1:S.back.includes(e.key)?-1:FWD.includes(e.key)?1:BACK.includes(e.key)?-1:0;
-  if(S.ud==='pan'&&(e.key==='ArrowUp'||e.key==='ArrowDown')&&!S.fwd.includes(e.key)&&!S.back.includes(e.key)){e.preventDefault();$('asF').hidden=$('asB').hidden=true;$('pedal').textContent=e.key==='ArrowUp'?'Received: up':'Received: down';if(S.view==='wrap'&&!tall())return go(e.key==='ArrowUp'?-1:1);peek(vy+(e.key==='ArrowUp'?1:-1)*H*.25);return}
+  if(S.ud==='pan'&&(e.key==='ArrowUp'||e.key==='ArrowDown')&&!S.fwd.includes(e.key)&&!S.back.includes(e.key)){e.preventDefault();$('asF').hidden=$('asB').hidden=true;$('pedal').textContent=e.key==='ArrowUp'?'Received: up':'Received: down';if(flow()&&!tall())return go(e.key==='ArrowUp'?-1:1);peek(vy+(e.key==='ArrowUp'?1:-1)*H*.25);return}
   if(e.repeat){if(d)e.preventDefault();return}
   $('asF').hidden=$('asB').hidden=!!d;
   if(d){e.preventDefault();$('pedal').textContent=d>0?'Received: forward':'Received: back';go(d)}
@@ -647,7 +664,7 @@ stage.addEventListener('pointerup',e=>{lift(e);if(!down)return;const d=down,dx=e
   if(!d.dir&&!document.body.classList.contains('play'))return play(true);
   if(!d.dir)return go(e.clientX-stage.getBoundingClientRect().left<W/3?-1:1);
   if(d.dir==='y'&&(tall()||S.view==='strip'))return;
-  if(S.view==='wrap'){const f=(d.dir==='y'?dy:dx)<0?1:-1,l=Math.max(0,Math.min(lines.length-1,segs[cur].line+f));return move(lines[l].from)}
+  if(flow()){const f=(d.dir==='y'?dy:dx)<0?1:-1,l=Math.max(0,Math.min(lines.length-1,segs[cur].line+f));return move(lines[l].from)}
   let n=0;segs.forEach((s,i)=>{if(s.X-lead()<=off+s.w*.5)n=i});move(n)});
 stage.addEventListener('pointercancel',e=>{lift(e);down=null;off=target();vy=rest();draw()});
 new ResizeObserver(()=>layout()).observe(stage);
@@ -686,8 +703,8 @@ function boxes(d,i){
   for(const r of piece.rows.filter(r=>r.page===i)){
     const b=document.createElement('div');b.className='row';const put=()=>{b.style.left=pc(r.left/A);b.style.width=pc((r.right-r.left)/A);b.style.top=pc(r.top/h);b.style.height=pc((r.bottom-r.top)/h)};put();
     const bars=()=>{b.querySelectorAll('i').forEach(n=>n.remove());r.bars.forEach(x=>{const n=document.createElement('i');n.style.left=pc((x-r.left)/(r.right-r.left));b.append(n)});
-      b.querySelectorAll('em').forEach(n=>n.remove());const e=[r.left,...r.bars.filter(x=>x<r.right-r.sp*1.6),r.right];for(let k=1;k<e.length;k++){const t=MARKS.filter(([m])=>(r.marks||[]).some(q=>q.t===m&&q.x>=e[k-1]&&q.x<e[k])).map(m=>m[1]);if(!t.length)continue;const n=document.createElement('em');n.textContent=t.join(' ');n.style.left=pc((e[k-1]-r.left)/(r.right-r.left));n.style.maxWidth=pc((e[k]-e[k-1])/(r.right-r.left));b.append(n)}};bars();
-    b.onclick=e=>{if(e.target!==b)return;const q=b.getBoundingClientRect(),x=r.left+(e.clientX-q.left)/q.width*(r.right-r.left),at=[r.left,...r.bars.filter(v=>v<r.right-r.sp*1.6),r.right],z=at.findIndex((v,n)=>n&&x<v);if(tool!=='bar'){if(z<1)return;r.marks=r.marks||[];const had=r.marks.filter(m=>m.t===tool&&m.x>=at[z-1]&&m.x<at[z]);if(had.length)r.marks=r.marks.filter(m=>!had.includes(m));else r.marks.push({t:tool,x:(at[z-1]+at[z])/2});bars();return}const k=r.bars.findIndex(v=>Math.abs(v-x)<r.sp*1.3);k>=0?r.bars.splice(k,1):r.bars.push(x);r.bars.sort((a,z)=>a-z);bars()};
+      b.querySelectorAll('em').forEach(n=>n.remove());const e=[r.left,...r.bars.filter(x=>x<tail(r)),r.right];for(let k=1;k<e.length;k++){const t=MARKS.filter(([m])=>(r.marks||[]).some(q=>q.t===m&&q.x>=e[k-1]&&q.x<e[k])).map(m=>m[1]);if(!t.length)continue;const n=document.createElement('em');n.textContent=t.join(' ');n.style.left=pc((e[k-1]-r.left)/(r.right-r.left));n.style.maxWidth=pc((e[k]-e[k-1])/(r.right-r.left));b.append(n)}};bars();
+    b.onclick=e=>{if(e.target!==b)return;const q=b.getBoundingClientRect(),x=r.left+(e.clientX-q.left)/q.width*(r.right-r.left),at=[r.left,...r.bars.filter(v=>v<tail(r)),r.right],z=at.findIndex((v,n)=>n&&x<v);if(tool!=='bar'){if(z<1)return;r.marks=r.marks||[];const had=r.marks.filter(m=>m.t===tool&&m.x>=at[z-1]&&m.x<at[z]);if(had.length)r.marks=r.marks.filter(m=>!had.includes(m));else r.marks.push({t:tool,x:(at[z-1]+at[z])/2});bars();return}const k=r.bars.findIndex(v=>Math.abs(v-x)<r.sp*1.3);k>=0?r.bars.splice(k,1):r.bars.push(x);r.bars.sort((a,z)=>a-z);bars()};
     for(const c of 'tb'){const u=document.createElement('u');u.className=c;u.onpointerdown=e=>{e.preventDefault();u.setPointerCapture(e.pointerId);u.onpointermove=m=>{const y=(m.clientY-d.getBoundingClientRect().top)/d.clientWidth*A;if(c==='t')r.top=Math.max(0,Math.min(y,r.y0));else r.bottom=Math.min(h,Math.max(y,r.y1));put()}};u.onpointerup=()=>u.onpointermove=null;b.append(u)}
     const x=document.createElement('button');x.textContent='Remove line';x.onclick=()=>{piece.rows.splice(piece.rows.indexOf(r),1);b.remove()};b.append(x);d.append(b)}
 }
@@ -704,7 +721,7 @@ if(HOME){
   let seen=false;try{seen=localStorage.getItem('hint')==='1'}catch{}
   $('hint').hidden=installed||seen;$('hintX').onclick=()=>{$('hint').hidden=true;try{localStorage.setItem('hint','1')}catch{}};
 }
-window.__t={auto,crop,pages:()=>pages,size:setSize,get zooming(){return !!zoom},unit,get V(){return V},get off(){return off},get vy(){return vy},get H(){return H},get W(){return W},lead,get lines(){return lines},unroll,get M(){return M},get piece(){return piece},get segs(){return segs},get cur(){return cur},get cache(){return cache},S};
+window.__t={auto,restAt:l=>{const c=cur;cur=lines[l].from;const y=rest();cur=c;return y},crop,pages:()=>pages,size:setSize,get zooming(){return !!zoom},unit,get V(){return V},get off(){return off},get vy(){return vy},get H(){return H},get W(){return W},lead,get lines(){return lines},unroll,get M(){return M},get piece(){return piece},get segs(){return segs},get cur(){return cur},get cache(){return cache},S};
 }
 
 </script>
